@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +44,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,13 +102,15 @@ fun WeekStripCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(bundle.totalWeeks) { idx ->
+            items(count = bundle.totalWeeks, key = { idx -> idx + 1 }) { idx ->
                 val weekNum = idx + 1
                 val active = weekNum == selectedWeek
                 val ws = getWeekStats(weekNum)
-                val mon = DateUtils.getDateForWeekDay(bundle.baseMondayIso, weekNum, 0)
-                val sun = DateUtils.getDateForWeekDay(bundle.baseMondayIso, weekNum, 6)
-                val isCurrentWeek = DateUtils.toISODate(mon) == currentMondayIso
+                val (mon, sun, isCurrentWeek) = remember(bundle.baseMondayIso, weekNum, currentMondayIso) {
+                    val m = DateUtils.getDateForWeekDay(bundle.baseMondayIso, weekNum, 0)
+                    val s = DateUtils.getDateForWeekDay(bundle.baseMondayIso, weekNum, 6)
+                    Triple(m, s, DateUtils.toISODate(m) == currentMondayIso)
+                }
 
                 Surface(
                     onClick = { onSelectWeek(weekNum) },
@@ -124,33 +131,33 @@ fun WeekStripCard(
                                 text = "Tuần $weekNum",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurface
+                                color = if (active) tokens.onAccent else MaterialTheme.colorScheme.onSurface
                             )
                             if (isCurrentWeek) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = if (active) Color.White.copy(alpha = 0.25f) else EmeraldSuccess.copy(alpha = 0.16f)
+                                    color = if (active) tokens.onAccent.copy(alpha = 0.25f) else EmeraldSuccess.copy(alpha = 0.16f)
                                 ) {
                                     Text(
                                         text = "Hiện tại",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (active) Color.White else Color(0xFF047857),
+                                        color = if (active) tokens.onAccent else tokens.successText,
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                     )
                                 }
                             }
                             Surface(
                                 shape = CircleShape,
-                                color = if (active) Color.White.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant
+                                color = if (active) tokens.onAccent.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant
                             ) {
                                 Text(
                                     text = "${ws.percent}%",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (active) tokens.onAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                 )
                             }
@@ -160,7 +167,7 @@ fun WeekStripCard(
                             text = "${DateUtils.formatShortDate(mon)} – ${DateUtils.formatShortDate(sun)}",
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 10.5.sp,
-                            color = if (active) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (active) tokens.onAccent.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -227,8 +234,8 @@ fun WeekStripCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFF047857), modifier = Modifier.size(14.dp))
-                    Text("Mẫu lịch", style = MaterialTheme.typography.labelMedium, color = if (tokens.isDark) EmeraldSuccess else Color(0xFF047857), fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = tokens.successText, modifier = Modifier.size(14.dp))
+                    Text("Mẫu lịch", style = MaterialTheme.typography.labelMedium, color = tokens.successText, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -263,7 +270,7 @@ private fun ViewModePill(label: String, selected: Boolean, onClick: () -> Unit, 
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
         color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-        shadowElevation = if (selected) 1.dp else 0.dp,
+        shadowElevation = 0.dp,
         modifier = modifier.minimumInteractiveComponentSize()
     ) {
         Text(
@@ -349,14 +356,14 @@ fun ScheduleSection(
                                     text = DateUtils.DAY_LABELS[dayIdx],
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurface
+                                    color = if (active) tokens.onAccent else MaterialTheme.colorScheme.onSurface
                                 )
                                 if (isToday) {
                                     Box(
                                         modifier = Modifier
                                             .size(5.dp)
                                             .clip(CircleShape)
-                                            .background(if (active) Color.White else EmeraldSuccess)
+                                            .background(if (active) tokens.onAccent else EmeraldSuccess)
                                     )
                                 }
                             }
@@ -364,13 +371,13 @@ fun ScheduleSection(
                                 text = DateUtils.formatShortDate(dt),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 9.5.sp,
-                                color = if (active) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (active) tokens.onAccent.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
                                 text = "${ds.done}/${ds.total}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 9.5.sp,
-                                color = if (active) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (active) tokens.onAccent.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(Modifier.height(4.dp))
                             Box(
@@ -379,14 +386,14 @@ fun ScheduleSection(
                                     .padding(horizontal = 4.dp)
                                     .height(4.dp)
                                     .clip(CircleShape)
-                                    .background(if (active) Color.White.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                    .background(if (active) tokens.onAccent.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth((ds.percent / 100f).coerceIn(0f, 1f))
                                         .height(4.dp)
                                         .clip(CircleShape)
-                                        .background(if (active) Color.White else EmeraldSuccess)
+                                        .background(if (active) tokens.onAccent else EmeraldSuccess)
                                 )
                             }
                         }
@@ -529,7 +536,7 @@ fun ScheduleSection(
                             onClick = { onStatusFilterChange(filter) },
                             shape = RoundedCornerShape(8.dp),
                             color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                            shadowElevation = if (selected) 1.dp else 0.dp,
+                            shadowElevation = 0.dp,
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
@@ -553,9 +560,20 @@ fun ScheduleSection(
 
         Spacer(Modifier.height(14.dp))
 
-        fun applyFilters(raw: List<ScheduleTask>): List<ScheduleTask> {
+        val weekFilteredTasks = remember(
+            bundle.tasks,
+            selectedWeek,
+            selectedDay,
+            statusFilter,
+            categoryFilter,
+            searchQuery,
+            searchAllWeek,
+            viewMode
+        ) {
             val q = searchQuery.trim().lowercase()
-            return raw.filter { t ->
+            bundle.tasks.filter { t ->
+                if (t.week != selectedWeek) return@filter false
+                if (viewMode == ScheduleViewMode.DAY && !searchAllWeek && t.day != selectedDay) return@filter false
                 val statusOk = when (statusFilter) {
                     TaskStatusFilter.ALL -> true
                     TaskStatusFilter.DONE -> t.done
@@ -568,9 +586,10 @@ fun ScheduleSection(
         }
 
         if (viewMode == ScheduleViewMode.WEEK_GRID) {
+            val tasksByDay = remember(weekFilteredTasks) { weekFilteredTasks.groupBy { it.day } }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (d in 0..6) {
-                    val dayTasks = applyFilters(bundle.tasks.filter { it.week == selectedWeek && it.day == d })
+                    val dayTasks = tasksByDay[d].orEmpty()
                     val ds = getDayStats(selectedWeek, d)
                     val isToday = DateUtils.isTodayWeekDay(bundle.baseMondayIso, selectedWeek, d)
                     val dt = DateUtils.getDateForWeekDay(bundle.baseMondayIso, selectedWeek, d)
@@ -610,7 +629,7 @@ fun ScheduleSection(
                                         text = "${ds.done}/${ds.total}",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (ds.percent == 100 && ds.total > 0) Color(0xFF047857) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (ds.percent == 100 && ds.total > 0) tokens.successText else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
@@ -625,15 +644,16 @@ fun ScheduleSection(
                                 )
                             } else {
                                 dayTasks.forEach { task ->
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (task.done) EmeraldSuccess.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (task.done) EmeraldSuccess.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                                        ),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
+                                    key(task.id) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (task.done) EmeraldSuccess.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (task.done) EmeraldSuccess.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
                                         Row(
                                             verticalAlignment = Alignment.Top,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -664,6 +684,7 @@ fun ScheduleSection(
                                                 )
                                             }
                                         }
+                                        }
                                     }
                                 }
                             }
@@ -689,12 +710,7 @@ fun ScheduleSection(
                 }
             }
         } else {
-            val baseList = if (searchAllWeek) {
-                bundle.tasks.filter { it.week == selectedWeek }
-            } else {
-                bundle.tasks.filter { it.week == selectedWeek && it.day == selectedDay }
-            }
-            val dayTasks = applyFilters(baseList)
+            val dayTasks = weekFilteredTasks
 
             if (dayTasks.isEmpty()) {
                 Surface(
@@ -724,18 +740,20 @@ fun ScheduleSection(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    dayTasks.forEachIndexed { idx, task ->
-                        TaskCardItem(
-                            task = task,
-                            baseMondayIso = bundle.baseMondayIso,
-                            showDayBadge = searchAllWeek,
-                            isLive = isTaskLive(task),
-                            onToggle = { onToggleTask(task) },
-                            onWorkflow = { onOpenWorkflow(task) },
-                            onFocus = { onOpenFocus(task) },
-                            onEdit = { onEditTask(task) },
-                            onDelete = { onDeleteTask(task) }
-                        )
+                    dayTasks.forEach { task ->
+                        key(task.id) {
+                            TaskCardItem(
+                                task = task,
+                                baseMondayIso = bundle.baseMondayIso,
+                                showDayBadge = searchAllWeek,
+                                isLive = isTaskLive(task),
+                                onToggle = { onToggleTask(task) },
+                                onWorkflow = { onOpenWorkflow(task) },
+                                onFocus = { onOpenFocus(task) },
+                                onEdit = { onEditTask(task) },
+                                onDelete = { onDeleteTask(task) }
+                            )
+                        }
                     }
                 }
             }
@@ -831,20 +849,29 @@ private fun TaskCardItem(
 ) {
     val tokens = LocalAppThemeTokens.current
     val catColor = when (task.category) {
-        TaskCategory.WORK -> WorkBlue
-        TaskCategory.STUDY -> StudyViolet
-        TaskCategory.HEALTH -> HealthEmerald
-        TaskCategory.PERSONAL -> PersonalAmber
+        TaskCategory.WORK -> tokens.infoText
+        TaskCategory.STUDY -> tokens.bonusText
+        TaskCategory.HEALTH -> tokens.successText
+        TaskCategory.PERSONAL -> tokens.warningText
     }
-    val borderColor = when {
-        task.done -> EmeraldSuccess.copy(alpha = 0.45f)
-        task.priority == TaskPriority.HIGH -> RoseAlert.copy(alpha = 0.45f)
-        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-    }
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            task.done -> EmeraldSuccess.copy(alpha = 0.45f)
+            task.priority == TaskPriority.HIGH -> RoseAlert.copy(alpha = 0.45f)
+            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+        },
+        animationSpec = tween(220),
+        label = "task_border"
+    )
+    val cardBg by animateColorAsState(
+        targetValue = if (task.done) EmeraldSuccess.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface,
+        animationSpec = tween(220),
+        label = "task_bg"
+    )
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (task.done) EmeraldSuccess.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface,
+        color = cardBg,
         border = BorderStroke(1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
@@ -867,7 +894,7 @@ private fun TaskCardItem(
                     }
                     BadgePill(text = "${task.start} – ${task.end}", bg = tokens.accentSoftBg, fg = tokens.accentText)
                     if (isLive) {
-                        BadgePill(text = "Đang diễn ra", bg = RoseAlert.copy(alpha = 0.16f), fg = RoseAlert)
+                        BadgePill(text = "Đang diễn ra", bg = RoseAlert.copy(alpha = 0.16f), fg = tokens.dangerText)
                     }
                     BadgePill(
                         text = task.category.label,
@@ -875,17 +902,17 @@ private fun TaskCardItem(
                         fg = catColor,
                         border = BorderStroke(1.dp, catColor.copy(alpha = 0.3f))
                     )
-                    BadgePill(text = "+${task.points}đ", bg = AmberReward.copy(alpha = 0.15f), fg = Color(0xFFD97706))
+                    BadgePill(text = "+${task.points}đ", bg = AmberReward.copy(alpha = 0.15f), fg = tokens.warningText)
                     BadgePill(
                         text = task.priority.badgeText,
                         bg = if (task.priority == TaskPriority.HIGH) RoseAlert.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
-                        fg = if (task.priority == TaskPriority.HIGH) RoseAlert else MaterialTheme.colorScheme.onSurfaceVariant
+                        fg = if (task.priority == TaskPriority.HIGH) tokens.dangerText else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (task.madeUp) {
                         BadgePill(
                             text = "🔄 Đã bù",
                             bg = SkyMakeup.copy(alpha = 0.15f),
-                            fg = SkyMakeup,
+                            fg = tokens.infoText,
                             border = BorderStroke(1.dp, SkyMakeup.copy(alpha = 0.3f))
                         )
                     }
@@ -903,7 +930,7 @@ private fun TaskCardItem(
                                 text = "📋 $doneCount/${task.steps.size} bước ($pct%)",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 10.sp,
-                                color = CyanWorkflow,
+                                color = tokens.infoText,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
@@ -928,14 +955,14 @@ private fun TaskCardItem(
                     onClick = onWorkflow,
                     icon = Icons.AutoMirrored.Filled.ListAlt,
                     contentDescription = "Quy trình các bước",
-                    tint = CyanWorkflow,
+                    tint = tokens.infoText,
                     testTag = "task_workflow_${task.id}"
                 )
                 InlineActionIcon(
                     onClick = onFocus,
                     icon = Icons.Default.Timer,
                     contentDescription = "Tập trung (Pomodoro)",
-                    tint = RoseAlert,
+                    tint = tokens.dangerText,
                     testTag = "task_focus_${task.id}"
                 )
                 InlineActionIcon(
@@ -949,7 +976,7 @@ private fun TaskCardItem(
                     onClick = onDelete,
                     icon = Icons.Default.DeleteOutline,
                     contentDescription = "Xóa",
-                    tint = RoseAlert,
+                    tint = tokens.dangerText,
                     testTag = "task_delete_${task.id}"
                 )
             }

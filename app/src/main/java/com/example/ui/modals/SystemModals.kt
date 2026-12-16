@@ -7,7 +7,10 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -31,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
@@ -40,7 +45,9 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -67,13 +74,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -82,22 +92,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.core.graphics.ColorUtils
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.BackupSyncManager
 import com.example.data.ProfileBundle
 import com.example.data.ShortcutBindings
 import com.example.model.SurfaceMode
 import com.example.model.ThemePreset
 import com.example.model.ThemeSettings
+import com.example.ui.components.CircularColorWheelPicker
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.LocalAppThemeTokens
 import com.example.ui.theme.RoseAlert
 import com.example.ui.theme.presetGradientColors
 import com.example.viewmodel.PendingWallpaperPrompt
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 
 private val APP_ICONS = listOf("📅", "🚀", "✨", "🎯", "🌿", "⚡", "📘", "🏆")
 private val ACCENT_SWATCHES = listOf(0xFF4F46E5L, 0xFF059669L, 0xFFEA580CL, 0xFFE11D48L, 0xFF0284C7L, 0xFF7C3AEDL)
+private val BG_COLOR_SWATCHES = listOf(0xFFEEF2FFL, 0xFFFDF2F8L, 0xFFECFDF5L, 0xFFFFF7EDL, 0xFF0F172AL, 0xFF1E1B4BL, 0xFF134E4AL, 0xFF18181BL)
+private val CARD_COLOR_SWATCHES = listOf(0xFFFFFFFFL, 0xFFF8FAFCL, 0xFFFFF1F2L, 0xFFF0FDF4L, 0xFF0F172AL, 0xFF1E293BL, 0xFF1E1B4BL, 0xFF27272AL)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -119,22 +136,34 @@ fun ThemeCustomizationDialog(
         if (uri != null) onPickAppIcon(uri)
     }
 
-    var customHexText by remember(themeSettings.accentColorHex, themeSettings.preset) {
-        val colorVal = (themeSettings.accentColorHex ?: themeSettings.preset.defaultAccentHex) and 0xFFFFFFL
-        mutableStateOf(String.format(Locale.US, "#%06X", colorVal))
-    }
+    // 0 = Background, 1 = Components (Accent + Card Surface), 2 = Header Icon
+    var activeSectionTab by remember { mutableIntStateOf(0) }
+    // 0 = Accent color, 1 = Card surface color
+    var componentTargetTab by remember { mutableIntStateOf(0) }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(
-                modifier = Modifier.padding(20.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .padding(horizontal = 18.dp, vertical = 16.dp)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Default.Palette, contentDescription = null, tint = tokens.accentText)
-                            Text("Tùy chỉnh giao diện & Nền", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Tùy chỉnh Giao diện", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                         Text(
                             text = "Lưu riêng cho: ${activeEmail.ifBlank { "Chế độ Khách" }}",
@@ -142,216 +171,638 @@ fun ThemeCustomizationDialog(
                             color = tokens.accentText
                         )
                     }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Đóng") }
-                }
-
-                Text("Chọn màu nền có sẵn", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemePreset.entries.forEach { preset ->
-                        val active = !themeSettings.useBundledWallpaper && themeSettings.customImagePath.isBlank() && themeSettings.preset == preset
-                        Surface(
-                            onClick = { onSelectPreset(preset) },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(if (active) 2.5.dp else 1.5.dp, if (active) tokens.accentPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                            modifier = Modifier.weight(1f).height(44.dp)
-                        ) {
-                            Box(modifier = Modifier.background(Brush.linearGradient(presetGradientColors(preset))))
-                        }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Đóng")
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                Text("Tải lên hình ảnh nền của bạn", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                // Live Mini Preview Card
+                ThemeMiniPreviewCard(themeSettings = themeSettings)
 
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(tokens.accentSoftBg)
-                        .border(1.5.dp, tokens.accentPrimary.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                        .clickable { wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                        .padding(vertical = 12.dp, horizontal = 14.dp)
-                        .testTag("pick_wallpaper_button")
+                // Segmented Section Tabs
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, tint = tokens.accentText, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Chọn ảnh từ thiết bị (JPG, PNG, WebP)", style = MaterialTheme.typography.labelMedium, color = tokens.accentText, fontWeight = FontWeight.SemiBold)
+                        ThemeDialogTabChip(
+                            icon = Icons.Default.Wallpaper,
+                            label = "Màu nền",
+                            selected = activeSectionTab == 0,
+                            onClick = { activeSectionTab = 0 },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ThemeDialogTabChip(
+                            icon = Icons.Default.Tune,
+                            label = "Thành phần",
+                            selected = activeSectionTab == 1,
+                            onClick = { activeSectionTab = 1 },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ThemeDialogTabChip(
+                            icon = Icons.Default.AutoAwesome,
+                            label = "Biểu tượng",
+                            selected = activeSectionTab == 2,
+                            onClick = { activeSectionTab = 2 },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
 
-                Column {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Độ dịu / Làm mờ nền", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                        Text("${themeSettings.overlayPercent}%", style = MaterialTheme.typography.labelMedium, color = tokens.accentText, fontWeight = FontWeight.Bold)
-                    }
-                    Slider(
-                        value = themeSettings.overlayPercent.toFloat(),
-                        onValueChange = { v -> onUpdateTheme { it.copy(overlayPercent = v.toInt()) } },
-                        valueRange = 0f..70f
-                    )
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Phong cách thẻ & chữ", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)) {
-                        Row(modifier = Modifier.padding(2.dp)) {
-                            listOf(
-                                SurfaceMode.AUTO to "Tự động",
-                                SurfaceMode.LIGHT to "☀️ Sáng",
-                                SurfaceMode.DARK to "🌙 Tối"
-                            ).forEach { (sm, lbl) ->
-                                val selected = themeSettings.surfaceMode == sm
+                when (activeSectionTab) {
+                    0 -> {
+                        // TAB 0: BACKGROUND COLOR WHEEL + PRESETS + WALLPAPER
+                        Text("Mẫu nền nhanh", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ThemePreset.entries.forEach { preset ->
+                                val active = !themeSettings.useBundledWallpaper &&
+                                    themeSettings.customImagePath.isBlank() &&
+                                    themeSettings.customBgColorHex == null &&
+                                    themeSettings.preset == preset
                                 Surface(
-                                    onClick = { onUpdateTheme { it.copy(surfaceMode = sm) } },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                    onClick = { onSelectPreset(preset) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(
+                                        if (active) 2.5.dp else 1.2.dp,
+                                        if (active) tokens.accentPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                ) {
+                                    Box(modifier = Modifier.background(Brush.linearGradient(presetGradientColors(preset))))
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                onClick = {
+                                    wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = tokens.accentSoftBg,
+                                border = BorderStroke(1.dp, tokens.accentPrimary.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("pick_wallpaper_button")
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                                ) {
+                                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, tint = tokens.accentText, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Chọn ảnh nền",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = tokens.accentText,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            if (!themeSettings.useBundledWallpaper || themeSettings.customImagePath.isNotBlank() || themeSettings.customBgColorHex != null) {
+                                Surface(
+                                    onClick = {
+                                        onUpdateTheme {
+                                            it.copy(
+                                                customImagePath = "",
+                                                useBundledWallpaper = true,
+                                                customBgColorHex = null,
+                                                autoDarkFromImage = false
+                                            )
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                                    ) {
+                                        Icon(Icons.Default.Image, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                                        Text(
+                                            text = "Ảnh mặc định",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Bảng tròn màu nền tùy chỉnh", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            if (themeSettings.customBgColorHex != null) {
+                                Text(
+                                    text = "Đang dùng màu tùy chỉnh",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.accentText,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        val activeBgHex = themeSettings.customBgColorHex ?: when (themeSettings.preset) {
+                            ThemePreset.CLEAN -> 0xFFF8FAFCL
+                            ThemePreset.AURORA -> 0xFFEEF2FFL
+                            ThemePreset.SUNSET -> 0xFFFFEDD5L
+                            ThemePreset.FOREST -> 0xFFD1FAE5L
+                            ThemePreset.MIDNIGHT -> 0xFF0F172AL
+                        }
+
+                        CircularColorWheelPicker(
+                            selectedColorHex = activeBgHex,
+                            quickSwatches = BG_COLOR_SWATCHES,
+                            onColorChange = { hex ->
+                                onUpdateTheme {
+                                    it.copy(
+                                        customBgColorHex = hex,
+                                        customImagePath = "",
+                                        useBundledWallpaper = false,
+                                        autoDarkFromImage = false
+                                    )
+                                }
+                            },
+                            onColorCommit = { hex ->
+                                onUpdateTheme {
+                                    it.copy(
+                                        customBgColorHex = hex,
+                                        customImagePath = "",
+                                        useBundledWallpaper = false,
+                                        autoDarkFromImage = false
+                                    )
+                                }
+                            },
+                            wheelSize = 180.dp
+                        )
+
+                        Column {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Độ dịu / Làm mờ nền", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "${themeSettings.overlayPercent}%",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = tokens.accentText,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Slider(
+                                value = themeSettings.overlayPercent.toFloat(),
+                                onValueChange = { v -> onUpdateTheme { it.copy(overlayPercent = v.toInt()) } },
+                                valueRange = 0f..70f
+                            )
+                        }
+                    }
+
+                    1 -> {
+                        // TAB 1: COMPONENT COLORS (ACCENT + CARD SURFACE) & SHAPE
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Surface(
+                                    onClick = { componentTargetTab = 0 },
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = if (componentTargetTab == 0) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                ) {
                                     Text(
-                                        text = lbl,
+                                        text = "Màu nhấn & Nút",
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                        fontWeight = if (componentTargetTab == 0) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (componentTargetTab == 0) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                                    )
+                                }
+                                Surface(
+                                    onClick = { componentTargetTab = 1 },
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = if (componentTargetTab == 1) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                ) {
+                                    Text(
+                                        text = "Màu khung thẻ",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (componentTargetTab == 1) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (componentTargetTab == 1) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
                                     )
                                 }
                             }
                         }
+
+                        if (componentTargetTab == 0) {
+                            val activeAccentHex = themeSettings.accentColorHex ?: themeSettings.preset.defaultAccentHex
+                            CircularColorWheelPicker(
+                                selectedColorHex = activeAccentHex,
+                                quickSwatches = ACCENT_SWATCHES,
+                                onColorChange = { hex -> onUpdateTheme { it.copy(accentColorHex = hex) } },
+                                onColorCommit = { hex -> onUpdateTheme { it.copy(accentColorHex = hex) } },
+                                wheelSize = 180.dp
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Chọn màu nền cho các thẻ thành phần", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (themeSettings.customCardColorHex != null) {
+                                    TextButton(
+                                        onClick = { onUpdateTheme { it.copy(customCardColorHex = null) } },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Text("Về tự động", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            val activeCardHex = themeSettings.customCardColorHex ?: if (tokens.isDark) 0xFF0F172AL else 0xFFFFFFFFL
+                            CircularColorWheelPicker(
+                                selectedColorHex = activeCardHex,
+                                quickSwatches = CARD_COLOR_SWATCHES,
+                                onColorChange = { hex -> onUpdateTheme { it.copy(customCardColorHex = hex) } },
+                                onColorCommit = { hex -> onUpdateTheme { it.copy(customCardColorHex = hex) } },
+                                wheelSize = 180.dp
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Chế độ sáng / tối", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)) {
+                                Row(modifier = Modifier.padding(2.dp)) {
+                                    listOf(
+                                        SurfaceMode.AUTO to "Tự động",
+                                        SurfaceMode.LIGHT to "☀️ Sáng",
+                                        SurfaceMode.DARK to "🌙 Tối"
+                                    ).forEach { (sm, lbl) ->
+                                        val selected = themeSettings.surfaceMode == sm
+                                        Surface(
+                                            onClick = { onUpdateTheme { it.copy(surfaceMode = sm) } },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Text(
+                                                text = lbl,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Độ đục thẻ", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = "${themeSettings.cardOpacityPercent}%",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = tokens.accentText,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Slider(
+                                    value = themeSettings.cardOpacityPercent.toFloat(),
+                                    onValueChange = { v -> onUpdateTheme { it.copy(cardOpacityPercent = v.toInt()) } },
+                                    valueRange = 45f..98f
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Bo góc thẻ", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = "${themeSettings.cardRadiusDp}dp",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = tokens.accentText,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Slider(
+                                    value = themeSettings.cardRadiusDp.toFloat(),
+                                    onValueChange = { v -> onUpdateTheme { it.copy(cardRadiusDp = v.toInt()) } },
+                                    valueRange = 6f..28f
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        // TAB 2: HEADER APP ICON
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Biểu tượng đầu trang", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (!themeSettings.useBundledAppIcon || themeSettings.appIconImagePath.isNotBlank()) {
+                                    Surface(
+                                        onClick = {
+                                            onUpdateTheme {
+                                                it.copy(appIconImagePath = "", useBundledAppIcon = true, appIconEmoji = "📅")
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Text(
+                                            text = "Mặc định",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = { iconPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = tokens.accentSoftBg,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(Icons.Default.Upload, contentDescription = null, tint = tokens.accentText, modifier = Modifier.size(13.dp))
+                                        Text("Tải ảnh", style = MaterialTheme.typography.labelSmall, color = tokens.accentText, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = themeSettings.appIconEmoji,
+                                onValueChange = { v ->
+                                    onUpdateTheme { it.copy(appIconEmoji = v.take(8), appIconImagePath = "", useBundledAppIcon = false) }
+                                },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.width(62.dp)
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                APP_ICONS.forEach { ic ->
+                                    val selected = !themeSettings.useBundledAppIcon &&
+                                        themeSettings.appIconImagePath.isBlank() &&
+                                        themeSettings.appIconEmoji == ic
+                                    Surface(
+                                        onClick = { onUpdateTheme { it.copy(appIconEmoji = ic, appIconImagePath = "", useBundledAppIcon = false) } },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) tokens.accentSoftBg else MaterialTheme.colorScheme.surfaceVariant,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) tokens.accentPrimary else Color.Transparent
+                                        ),
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Text(ic, fontSize = 18.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Màu chủ đạo các nút & tiến độ", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Tự chọn:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedTextField(
-                            value = customHexText,
-                            onValueChange = { raw ->
-                                customHexText = raw.take(7)
-                                val cleaned = raw.trim().removePrefix("#")
-                                if (cleaned.length == 6) {
-                                    cleaned.toLongOrNull(16)?.let { rgb ->
-                                        onUpdateTheme { it.copy(accentColorHex = 0xFF000000L or rgb) }
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.width(86.dp)
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ACCENT_SWATCHES.forEach { hex ->
-                        val active = themeSettings.accentColorHex == hex
-                        Surface(
-                            onClick = { onUpdateTheme { it.copy(accentColorHex = hex) } },
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(hex),
-                            border = BorderStroke(if (active) 2.5.dp else 1.5.dp, if (active) MaterialTheme.colorScheme.onSurface else Color.White),
-                            modifier = Modifier.size(32.dp)
-                        ) {}
-                    }
-                }
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Độ đục thẻ", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                            Text("${themeSettings.cardOpacityPercent}%", style = MaterialTheme.typography.labelSmall, color = tokens.accentText, fontWeight = FontWeight.Bold)
-                        }
-                        Slider(
-                            value = themeSettings.cardOpacityPercent.toFloat(),
-                            onValueChange = { v -> onUpdateTheme { it.copy(cardOpacityPercent = v.toInt()) } },
-                            valueRange = 45f..98f
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Bo góc thẻ", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                            Text("${themeSettings.cardRadiusDp}px", style = MaterialTheme.typography.labelSmall, color = tokens.accentText, fontWeight = FontWeight.Bold)
-                        }
-                        Slider(
-                            value = themeSettings.cardRadiusDp.toFloat(),
-                            onValueChange = { v -> onUpdateTheme { it.copy(cardRadiusDp = v.toInt()) } },
-                            valueRange = 6f..28f
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Biểu tượng đầu trang (nhập hoặc tải ảnh)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Surface(
-                        onClick = { iconPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = tokens.accentSoftBg,
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                        ) {
-                            Icon(Icons.Default.Upload, contentDescription = null, tint = tokens.accentText, modifier = Modifier.size(13.dp))
-                            Text("Tải icon từ máy", style = MaterialTheme.typography.labelSmall, color = tokens.accentText, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = themeSettings.appIconEmoji,
-                        onValueChange = { v ->
-                            onUpdateTheme { it.copy(appIconEmoji = v.take(8), appIconImagePath = "", useBundledAppIcon = false) }
-                        },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.width(58.dp)
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        APP_ICONS.forEach { ic ->
-                            Surface(
-                                onClick = { onUpdateTheme { it.copy(appIconEmoji = ic, appIconImagePath = "", useBundledAppIcon = false) } },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (!themeSettings.useBundledAppIcon && themeSettings.appIconImagePath.isBlank() && themeSettings.appIconEmoji == ic) tokens.accentSoftBg else MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) { Text(ic, fontSize = 17.sp) }
-                            }
-                        }
-                    }
-                }
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onResetTheme) {
-                        Text("Khôi phục mặc định", color = RoseAlert, fontWeight = FontWeight.SemiBold)
+                        Text("Khôi phục mặc định", color = tokens.dangerText, fontWeight = FontWeight.SemiBold)
                     }
                     Button(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = tokens.onAccent),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("Xong", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeDialogTabChip(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalAppThemeTokens.current
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+        animationSpec = tween(180),
+        label = "theme_tab_bg"
+    )
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = bgColor,
+        modifier = modifier.minimumInteractiveComponentSize()
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemeMiniPreviewCard(themeSettings: ThemeSettings) {
+    val tokens = LocalAppThemeTokens.current
+    val hasCustomImg = remember(themeSettings.customImagePath) {
+        themeSettings.customImagePath.isNotBlank() && File(themeSettings.customImagePath).exists()
+    }
+    val hasBundledImg = !hasCustomImg && themeSettings.useBundledWallpaper
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+    ) {
+        when {
+            hasCustomImg -> {
+                AsyncImage(
+                    model = remember(themeSettings.customImagePath) { File(themeSettings.customImagePath) },
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            hasBundledImg -> {
+                Image(
+                    painter = painterResource(id = R.drawable.default_app_wallpaper),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            themeSettings.customBgColorHex != null -> {
+                val baseArgb = themeSettings.customBgColorHex.toInt()
+                val hsl = FloatArray(3)
+                ColorUtils.colorToHSL(baseArgb, hsl)
+                val endHsl = floatArrayOf(
+                    (hsl[0] + 18f) % 360f,
+                    (hsl[1] * 0.92f).coerceIn(0f, 1f),
+                    (hsl[2] + if (hsl[2] > 0.55f) -0.09f else 0.09f).coerceIn(0.05f, 0.96f)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.linearGradient(listOf(Color(baseArgb), Color(ColorUtils.HSLToColor(endHsl)))))
+                )
+            }
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.linearGradient(presetGradientColors(themeSettings.preset)))
+                )
+            }
+        }
+
+        val overlayAlpha = (themeSettings.overlayPercent / 100f).let {
+            if (hasCustomImg || hasBundledImg) it.coerceAtLeast(0.18f) else it
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background((if (tokens.isBackdropDark) Color(0xFF0F172A) else Color(0xFFF8FAFC)).copy(alpha = overlayAlpha * 0.72f))
+                .padding(10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(tokens.cardRadius.coerceAtMost(20.dp)),
+                color = tokens.glassSurface,
+                border = BorderStroke(1.dp, tokens.cardBorder),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Xem trước giao diện",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.75f)
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.68f)
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.accentPrimary)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = tokens.accentPrimary
+                    ) {
+                        Text(
+                            text = "Nút mẫu",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.onAccent,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
         }
@@ -407,7 +858,7 @@ fun OptimizeWallpaperDialog(
                     Spacer(Modifier.width(6.dp))
                     Button(
                         onClick = onOptimizeAndSave,
-                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = tokens.onAccent),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.testTag("optimize_save_img_button")
                     ) {
@@ -570,7 +1021,7 @@ fun ShortcutsDialog(
                                     Text(
                                         text = if (isCapturing) "Nhấn phím..." else "Đổi phím",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isCapturing) Color.White else tokens.accentText,
+                                        color = if (isCapturing) tokens.onAccent else tokens.accentText,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                                     )
@@ -609,11 +1060,11 @@ fun ShortcutsDialog(
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onResetShortcuts) {
-                        Text("Khôi phục mặc định", color = RoseAlert, fontWeight = FontWeight.SemiBold)
+                        Text("Khôi phục mặc định", color = tokens.dangerText, fontWeight = FontWeight.SemiBold)
                     }
                     Button(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = tokens.onAccent),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("Xong", fontWeight = FontWeight.Bold) }
                 }
@@ -681,7 +1132,7 @@ fun ToolsBackupDialog(
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Download, contentDescription = null, tint = EmeraldSuccess)
+                        Icon(Icons.Default.Download, contentDescription = null, tint = tokens.successText)
                         Text("Xuất lịch & Sao lưu dữ liệu", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Đóng") }
@@ -693,7 +1144,7 @@ fun ToolsBackupDialog(
                         Text("Tải file .ics cho Tuần $selectedWeek để nhập trực tiếp vào ứng dụng lịch của bạn.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(
                             onClick = { icsCreator.launch("lich-tuan-$selectedWeek.ics") },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857), contentColor = Color.White),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Tải file lịch (.ics)", fontWeight = FontWeight.Bold) }
@@ -707,7 +1158,7 @@ fun ToolsBackupDialog(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = { jsonCreator.launch("thoigianbieu-saoluu.json") },
-                                colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = Color.White),
+                                colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = tokens.onAccent),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f)
                             ) { Text("Xuất file sao lưu", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -874,7 +1325,7 @@ fun AccountProfileDialog(
                         }
                         if (activeEmail.isNotBlank()) {
                             OutlinedButton(onClick = { onLogoutToGuest(); onDismiss() }, shape = RoundedCornerShape(10.dp)) {
-                                Text("Đăng xuất", color = RoseAlert, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text("Đăng xuất", color = tokens.dangerText, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -929,7 +1380,7 @@ fun AccountProfileDialog(
                                 onDismiss()
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = tokens.onAccent),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Đăng nhập / Tạo hồ sơ", fontWeight = FontWeight.Bold) }
@@ -938,14 +1389,14 @@ fun AccountProfileDialog(
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Default.Shield, contentDescription = null, tint = EmeraldSuccess, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Shield, contentDescription = null, tint = tokens.successText, modifier = Modifier.size(18.dp))
                             Text("Bảo mật tài khoản", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         }
                         Surface(shape = CircleShape, color = if (bundle.security.enabled) EmeraldSuccess.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant) {
                             Text(
                                 text = if (bundle.security.enabled) "Đã bật 🔐" else "Chưa đặt mật khẩu",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (bundle.security.enabled) EmeraldSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (bundle.security.enabled) tokens.successText else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
@@ -968,7 +1419,7 @@ fun AccountProfileDialog(
                                     onEnableSecurity(newPinInput, lockOnLoadNew)
                                     newPinInput = ""
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess, contentColor = Color.White),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857), contentColor = Color.White),
                                 shape = RoundedCornerShape(12.dp)
                             ) { Text("Lưu khóa", fontWeight = FontWeight.Bold) }
                         }
@@ -986,7 +1437,7 @@ fun AccountProfileDialog(
                                 Text("Đổi mật khẩu", style = MaterialTheme.typography.labelMedium)
                             }
                             OutlinedButton(onClick = { pendingPinAction = "remove" }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
-                                Text("Gỡ khóa bảo mật", color = RoseAlert, style = MaterialTheme.typography.labelMedium)
+                                Text("Gỡ khóa bảo mật", color = tokens.dangerText, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -1014,7 +1465,7 @@ fun AccountProfileDialog(
                                         modifier = Modifier.weight(1f)
                                     )
                                     IconButton(onClick = { onRemoveAccount(email) }) {
-                                        Icon(Icons.Default.Close, contentDescription = "Xóa hồ sơ", tint = RoseAlert, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Close, contentDescription = "Xóa hồ sơ", tint = tokens.dangerText, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -1041,7 +1492,7 @@ fun AccountProfileDialog(
                                     }
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = tokens.onAccent),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) { Text("Xuất file đồng bộ", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -1108,7 +1559,7 @@ fun AccountProfileDialog(
                                     }
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857), contentColor = Color.White),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Khôi phục tài khoản từ mã", fontWeight = FontWeight.Bold) }
@@ -1155,7 +1606,7 @@ fun SecurityPinDialog(
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     isError = errorMsg != null,
-                    supportingText = errorMsg?.let { msg -> { Text(msg, color = RoseAlert) } },
+                    supportingText = errorMsg?.let { msg -> { Text(msg, color = tokens.dangerText) } },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1172,7 +1623,7 @@ fun SecurityPinDialog(
                                 if (!ok) errorMsg = "Mật khẩu / mã PIN chưa đúng."
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = tokens.onAccent),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("Mở khóa", fontWeight = FontWeight.Bold) }
                 }

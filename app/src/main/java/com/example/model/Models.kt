@@ -140,6 +140,8 @@ data class ThemeSettings(
     val appIconImagePath: String = "",
     val useBundledAppIcon: Boolean = true,
     val accentColorHex: Long? = null,
+    val customBgColorHex: Long? = null,
+    val customCardColorHex: Long? = null,
     val surfaceMode: SurfaceMode = SurfaceMode.AUTO,
     val cardOpacityPercent: Int = 90,
     val cardRadiusDp: Int = 16,

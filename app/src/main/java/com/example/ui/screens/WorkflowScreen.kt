@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +50,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -82,8 +89,12 @@ fun WorkflowSection(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalAppThemeTokens.current
-    val filteredTasks = if (weekFilter == null) bundle.tasks else bundle.tasks.filter { it.week == weekFilter }
-    val selectedTask = filteredTasks.firstOrNull { it.id == selectedTaskId }
+    val filteredTasks = remember(bundle.tasks, weekFilter) {
+        if (weekFilter == null) bundle.tasks else bundle.tasks.filter { it.week == weekFilter }
+    }
+    val selectedTask = remember(filteredTasks, selectedTaskId) {
+        filteredTasks.firstOrNull { it.id == selectedTaskId }
+    }
 
     var weekMenuExpanded by remember { mutableStateOf(false) }
     var taskMenuExpanded by remember { mutableStateOf(false) }
@@ -103,7 +114,7 @@ fun WorkflowSection(
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = null, tint = CyanWorkflow)
+                        Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = null, tint = tokens.infoText)
                     }
                 }
                 Column {
@@ -246,10 +257,15 @@ fun WorkflowSection(
                 }
             }
         } else {
-            val steps = selectedTask.steps.sortedBy { it.sortOrder }
+            val steps = remember(selectedTask.steps) { selectedTask.steps.sortedBy { it.sortOrder } }
             val total = steps.size
             val done = steps.count { it.done }
             val pct = if (total == 0) 0 else Math.round((done * 100f) / total)
+            val animatedPct = animateFloatAsState(
+                targetValue = (pct / 100f).coerceIn(0f, 1f),
+                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                label = "workflow_progress"
+            )
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -267,7 +283,7 @@ fun WorkflowSection(
                             Text(
                                 text = "Tuần ${selectedTask.week} • ${DateUtils.DAY_FULL_NAMES[selectedTask.day]} • ${selectedTask.category.label} • ${selectedTask.start}–${selectedTask.end}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CyanWorkflow,
+                                color = tokens.infoText,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
@@ -280,7 +296,7 @@ fun WorkflowSection(
                             Text(
                                 text = "$pct%",
                                 style = MaterialTheme.typography.headlineSmall,
-                                color = CyanWorkflow,
+                                color = tokens.infoText,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
@@ -293,20 +309,27 @@ fun WorkflowSection(
 
                     Spacer(Modifier.height(10.dp))
 
-                    Box(
+                    val progressGradient = remember(tokens.accentPrimary) {
+                        listOf(CyanWorkflow, tokens.accentPrimary)
+                    }
+                    Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(10.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surface)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth((pct / 100f).coerceIn(0f, 1f))
-                                .height(10.dp)
-                                .clip(CircleShape)
-                                .background(Brush.horizontalGradient(listOf(CyanWorkflow, tokens.accentPrimary)))
-                        )
+                        val f = animatedPct.value
+                        if (f > 0.002f) {
+                            val w = (size.width * f).coerceAtMost(size.width)
+                            val r = CornerRadius(size.height / 2f, size.height / 2f)
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(progressGradient, startX = 0f, endX = w),
+                                topLeft = Offset.Zero,
+                                size = Size(w, size.height),
+                                cornerRadius = r
+                            )
+                        }
                     }
                 }
             }
@@ -332,7 +355,7 @@ fun WorkflowSection(
                             stepInput = ""
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CyanWorkflow, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0E7490), contentColor = Color.White),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -355,7 +378,7 @@ fun WorkflowSection(
                     Text(
                         text = "⚡ Mẫu 3 bước",
                         style = MaterialTheme.typography.labelMedium,
-                        color = CyanWorkflow,
+                        color = tokens.infoText,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     )
@@ -419,7 +442,7 @@ fun WorkflowSection(
                                     Icon(Icons.Default.ArrowDownward, contentDescription = "Đưa xuống", modifier = Modifier.size(16.dp))
                                 }
                                 IconButton(onClick = { onDeleteStep(step.id) }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Xóa bước", tint = RoseAlert, modifier = Modifier.size(17.dp))
+                                    Icon(Icons.Default.Close, contentDescription = "Xóa bước", tint = tokens.dangerText, modifier = Modifier.size(17.dp))
                                 }
                             }
                         }

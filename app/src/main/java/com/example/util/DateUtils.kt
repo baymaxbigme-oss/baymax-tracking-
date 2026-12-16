@@ -4,6 +4,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 object DateUtils {
     val DAY_LABELS = listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
@@ -14,6 +15,17 @@ object DateUtils {
     private val headerClockFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
     private val fullDateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.US)
     private val icsFormat = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US)
+
+    private data class CachedWeekDay(val millis: Long, val iso: String)
+
+    private val parsedBaseCache = ConcurrentHashMap<String, Long>()
+    private val weekDayCache = ConcurrentHashMap<String, CachedWeekDay>()
+
+    @Volatile
+    private var cachedTodayMinuteKey: Long = -1L
+
+    @Volatile
+    private var cachedTodayIso: String = ""
 
     fun getMondayOfDate(date: Date = Date()): Date {
         val cal = Calendar.getInstance()
@@ -31,19 +43,33 @@ object DateUtils {
     fun toISODate(date: Date): String = synchronized(isoFormat) { isoFormat.format(date) }
 
     fun parseISODate(iso: String): Date {
-        return try {
+        parsedBaseCache[iso]?.let { return Date(it) }
+        val parsed = try {
             synchronized(isoFormat) { isoFormat.parse(iso) } ?: getMondayOfDate()
         } catch (_: Exception) {
             getMondayOfDate()
         }
+        if (parsedBaseCache.size > 64) parsedBaseCache.clear()
+        parsedBaseCache[iso] = parsed.time
+        return parsed
     }
 
-    fun getDateForWeekDay(baseMondayIso: String, weekNum: Int, dayIdx: Int): Date {
+    private fun getCachedWeekDay(baseMondayIso: String, weekNum: Int, dayIdx: Int): CachedWeekDay {
+        val key = "$baseMondayIso:$weekNum:$dayIdx"
+        weekDayCache[key]?.let { return it }
         val base = parseISODate(baseMondayIso)
         val cal = Calendar.getInstance()
         cal.time = base
         cal.add(Calendar.DAY_OF_MONTH, (weekNum - 1) * 7 + dayIdx)
-        return cal.time
+        val dt = cal.time
+        val entry = CachedWeekDay(dt.time, toISODate(dt))
+        if (weekDayCache.size > 512) weekDayCache.clear()
+        weekDayCache[key] = entry
+        return entry
+    }
+
+    fun getDateForWeekDay(baseMondayIso: String, weekNum: Int, dayIdx: Int): Date {
+        return Date(getCachedWeekDay(baseMondayIso, weekNum, dayIdx).millis)
     }
 
     fun formatShortDate(date: Date): String = synchronized(shortDateFormat) { shortDateFormat.format(date) }
@@ -63,21 +89,27 @@ object DateUtils {
         return if (dow == Calendar.SUNDAY) 6 else dow - 2
     }
 
-    fun todayISO(): String = toISODate(Date())
+    fun todayISO(): String {
+        val minuteBucket = System.currentTimeMillis() / 15_000L
+        if (minuteBucket == cachedTodayMinuteKey && cachedTodayIso.isNotEmpty()) {
+            return cachedTodayIso
+        }
+        val iso = toISODate(Date())
+        cachedTodayIso = iso
+        cachedTodayMinuteKey = minuteBucket
+        return iso
+    }
 
     fun isTodayWeekDay(baseMondayIso: String, weekNum: Int, dayIdx: Int): Boolean {
-        val targetIso = toISODate(getDateForWeekDay(baseMondayIso, weekNum, dayIdx))
-        return targetIso == todayISO()
+        return getCachedWeekDay(baseMondayIso, weekNum, dayIdx).iso == todayISO()
     }
 
     fun isPastWeekDay(baseMondayIso: String, weekNum: Int, dayIdx: Int): Boolean {
-        val targetIso = toISODate(getDateForWeekDay(baseMondayIso, weekNum, dayIdx))
-        return targetIso < todayISO()
+        return getCachedWeekDay(baseMondayIso, weekNum, dayIdx).iso < todayISO()
     }
 
     fun isFutureWeekDay(baseMondayIso: String, weekNum: Int, dayIdx: Int): Boolean {
-        val targetIso = toISODate(getDateForWeekDay(baseMondayIso, weekNum, dayIdx))
-        return targetIso > todayISO()
+        return getCachedWeekDay(baseMondayIso, weekNum, dayIdx).iso > todayISO()
     }
 
     fun formatHeaderDateTime(now: Date = Date()): String {

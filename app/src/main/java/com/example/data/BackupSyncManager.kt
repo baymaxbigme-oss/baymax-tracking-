@@ -71,6 +71,8 @@ object BackupSyncManager {
                 put("appIconData", WallpaperUtils.fileToDataUri(theme.appIconImagePath))
             }
             put("accentColorHex", theme.accentColorHex ?: JSONObject.NULL)
+            put("customBgColorHex", theme.customBgColorHex ?: JSONObject.NULL)
+            put("customCardColorHex", theme.customCardColorHex ?: JSONObject.NULL)
             put("surfaceMode", theme.surfaceMode.key)
             put("cardOpacity", theme.cardOpacityPercent)
             put("cardRadius", theme.cardRadiusDp)
@@ -107,6 +109,8 @@ object BackupSyncManager {
                 iconPath.isBlank() && parsedIconEmoji == "📅"
             }
             val accentVal = if (obj.isNull("accentColorHex")) null else obj.optLong("accentColorHex")
+            val customBgVal = if (obj.isNull("customBgColorHex") || !obj.has("customBgColorHex")) null else obj.optLong("customBgColorHex")
+            val customCardVal = if (obj.isNull("customCardColorHex") || !obj.has("customCardColorHex")) null else obj.optLong("customCardColorHex")
             ThemeSettings(
                 preset = parsedPreset,
                 customImagePath = bgPath,
@@ -116,6 +120,8 @@ object BackupSyncManager {
                 appIconImagePath = iconPath,
                 useBundledAppIcon = useBundledIcon,
                 accentColorHex = accentVal,
+                customBgColorHex = customBgVal,
+                customCardColorHex = customCardVal,
                 surfaceMode = SurfaceMode.fromKey(obj.optString("surfaceMode", "auto")),
                 cardOpacityPercent = obj.optInt("cardOpacity", 90),
                 cardRadiusDp = obj.optInt("cardRadius", 16),

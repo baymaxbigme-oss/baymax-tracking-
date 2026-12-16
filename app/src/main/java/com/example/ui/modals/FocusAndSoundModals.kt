@@ -154,7 +154,7 @@ fun FocusTimerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Timer, contentDescription = null, tint = RoseAlert)
+                        Icon(Icons.Default.Timer, contentDescription = null, tint = tokens.dangerText)
                         Text("Đồng hồ tập trung", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     IconButton(onClick = onDismiss) {
@@ -247,9 +247,9 @@ fun FocusTimerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = onJumpToSound) {
-                        Icon(Icons.Default.Headphones, contentDescription = null, tint = VioletBonus, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Headphones, contentDescription = null, tint = tokens.bonusText, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Nhạc nền", color = VioletBonus, style = MaterialTheme.typography.labelMedium)
+                        Text("Nhạc nền", color = tokens.bonusText, style = MaterialTheme.typography.labelMedium)
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -258,7 +258,7 @@ fun FocusTimerDialog(
                     }
 
                     TextButton(onClick = onCompleteNow) {
-                        Text("Xong (+10đ)", color = EmeraldSuccess, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                        Text("Xong (+10đ)", color = tokens.successText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -284,6 +284,7 @@ fun SoundStudioDialog(
     onInvalidUrl: () -> Unit
 ) {
     val context = LocalContext.current
+    val tokens = LocalAppThemeTokens.current
     var activeTab by remember { mutableIntStateOf(0) }
     var typeExpanded by remember { mutableStateOf(false) }
     var linkInput by remember { mutableStateOf("") }
@@ -321,7 +322,7 @@ fun SoundStudioDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Headphones, contentDescription = null, tint = VioletBonus)
+                        Icon(Icons.Default.Headphones, contentDescription = null, tint = tokens.bonusText)
                         Text("Nhạc & Âm thanh tập trung", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     IconButton(onClick = onDismiss) {
@@ -407,7 +408,7 @@ fun SoundStudioDialog(
                                 Button(
                                     onClick = onToggleAmbient,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (ambientPlaying) EmeraldSuccess else VioletBonus,
+                                        containerColor = if (ambientPlaying) Color(0xFF047857) else VioletBonus,
                                         contentColor = Color.White
                                     ),
                                     shape = RoundedCornerShape(12.dp),
@@ -420,7 +421,7 @@ fun SoundStudioDialog(
                             Column {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Âm lượng", style = MaterialTheme.typography.labelMedium)
-                                    Text("$ambientVolume%", style = MaterialTheme.typography.labelMedium, color = VioletBonus, fontWeight = FontWeight.Bold)
+                                    Text("$ambientVolume%", style = MaterialTheme.typography.labelMedium, color = tokens.bonusText, fontWeight = FontWeight.Bold)
                                 }
                                 Slider(
                                     value = ambientVolume.toFloat(),
@@ -432,7 +433,7 @@ fun SoundStudioDialog(
                             Column {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Độ trầm / ấm", style = MaterialTheme.typography.labelMedium)
-                                    Text("$ambientTone%", style = MaterialTheme.typography.labelMedium, color = VioletBonus, fontWeight = FontWeight.Bold)
+                                    Text("$ambientTone%", style = MaterialTheme.typography.labelMedium, color = tokens.bonusText, fontWeight = FontWeight.Bold)
                                 }
                                 Slider(
                                     value = ambientTone.toFloat(),
@@ -529,7 +530,7 @@ fun SoundStudioDialog(
                                     Text(
                                         text = "🎵 ${pl.name}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = VioletBonus,
+                                        color = tokens.bonusText,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -583,7 +584,7 @@ fun SoundStudioDialog(
                                     Text(
                                         text = "Link chưa đúng định dạng Spotify hoặc YouTube / YT Music. Hãy copy nguyên URL từ thanh địa chỉ hoặc nút Chia sẻ.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = RoseAlert,
+                                        color = tokens.dangerText,
                                         textAlign = TextAlign.Center
                                     )
                                 }
@@ -612,7 +613,7 @@ fun SoundStudioDialog(
                                         Text(
                                             text = "Mở tab ngoài",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF047857),
+                                            color = tokens.successText,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
@@ -646,7 +647,7 @@ fun SoundStudioDialog(
                                         Text(
                                             text = "Mở YT Music",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = RoseAlert,
+                                            color = tokens.dangerText,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
@@ -672,9 +673,9 @@ fun SoundStudioDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(vertical = 10.dp)
                             ) {
-                                Text("Mở Spotify", color = Color(0xFF15803D), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                Text("Mở Spotify", color = tokens.successText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.width(4.dp))
-                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = Color(0xFF15803D), modifier = Modifier.size(14.dp))
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = tokens.successText, modifier = Modifier.size(14.dp))
                             }
                         }
                         Surface(
@@ -688,9 +689,9 @@ fun SoundStudioDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(vertical = 10.dp)
                             ) {
-                                Text("Mở YT Music", color = RoseAlert, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                Text("Mở YT Music", color = tokens.dangerText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.width(4.dp))
-                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = RoseAlert, modifier = Modifier.size(14.dp))
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = tokens.dangerText, modifier = Modifier.size(14.dp))
                             }
                         }
                     }

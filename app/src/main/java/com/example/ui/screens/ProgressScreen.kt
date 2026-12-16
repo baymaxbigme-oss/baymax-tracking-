@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -28,6 +31,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -152,13 +157,20 @@ private fun ProgressOverviewCard(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalAppThemeTokens.current
-    val sortedMilestones = bundle.milestones.sortedBy { it.percent }
-    val unlockedCount = sortedMilestones.count { weekStats.percent >= it.percent }
+    val sortedMilestones = remember(bundle.milestones) { bundle.milestones.sortedBy { it.percent } }
+    val unlockedCount = remember(sortedMilestones, weekStats.percent) {
+        sortedMilestones.count { weekStats.percent >= it.percent }
+    }
+    val animatedOverallFraction = animateFloatAsState(
+        targetValue = (overallPercent / 100f).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "overall_progress_fraction"
+    )
 
     val (badgeText, badgeBg, badgeFg) = when {
         weekStats.total == 0 -> Triple("Chưa có việc", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
-        weekStats.percent == 100 -> Triple("Hoàn thành tuần!", EmeraldSuccess.copy(alpha = 0.16f), EmeraldSuccess)
-        weekStats.percent >= 50 -> Triple("Đang tăng tốc", AmberReward.copy(alpha = 0.18f), Color(0xFF92400E))
+        weekStats.percent == 100 -> Triple("Hoàn thành tuần!", EmeraldSuccess.copy(alpha = 0.16f), tokens.successText)
+        weekStats.percent >= 50 -> Triple("Đang tăng tốc", AmberReward.copy(alpha = 0.18f), tokens.warningText)
         weekStats.percent > 0 -> Triple("Đang tiến triển", tokens.accentSoftBg, tokens.accentText)
         else -> Triple("Sẵn sàng", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -181,7 +193,7 @@ private fun ProgressOverviewCard(
                             Text(
                                 text = badgeText,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (tokens.isDark && weekStats.percent in 50..99) AmberReward else badgeFg,
+                                color = badgeFg,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                             )
@@ -189,7 +201,7 @@ private fun ProgressOverviewCard(
                     }
                     Text(
                         text = "${weekStats.percent}%",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                         color = tokens.accentText,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -252,46 +264,51 @@ private fun ProgressOverviewCard(
                         text = "$overallPercent%",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = EmeraldSuccess
+                        color = tokens.successText
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                Box(
+                val trackBg = MaterialTheme.colorScheme.surfaceVariant
+                Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(10.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .background(trackBg)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth((overallPercent / 100f).coerceIn(0f, 1f))
-                            .height(10.dp)
-                            .clip(CircleShape)
-                            .background(EmeraldSuccess)
-                    )
+                    val f = animatedOverallFraction.value
+                    if (f > 0.002f) {
+                        val w = (size.width * f).coerceAtMost(size.width)
+                        val r = CornerRadius(size.height / 2f, size.height / 2f)
+                        drawRoundRect(
+                            color = EmeraldSuccess,
+                            topLeft = Offset.Zero,
+                            size = Size(w, size.height),
+                            cornerRadius = r
+                        )
+                    }
                 }
             }
 
             if (isWideStats) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatTile("Việc tuần này", "${weekStats.done}/${weekStats.total}", MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant, tokens.glassSubSurface, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), Modifier.weight(1f))
-                    StatTile("Điểm khả dụng", "${availablePoints}đ", AmberReward, Color(0xFFB45309), AmberReward.copy(alpha = 0.12f), AmberReward.copy(alpha = 0.28f), Modifier.weight(1f))
-                    StatTile("Thưởng đã mở", "$unlockedCount/${sortedMilestones.size}", EmeraldSuccess, Color(0xFF047857), EmeraldSuccess.copy(alpha = 0.12f), EmeraldSuccess.copy(alpha = 0.28f), Modifier.weight(1f))
-                    StatTile("Chuỗi đạt ≥80%", "$streakDays ngày 🔥", Color(0xFFEA580C), Color(0xFFC2410C), Color(0xFFEA580C).copy(alpha = 0.12f), Color(0xFFEA580C).copy(alpha = 0.28f), Modifier.weight(1f))
-                    StatTile("Lượt bù", "$makeupCredits 🔄", SkyMakeup, SkyMakeup, SkyMakeup.copy(alpha = 0.12f), SkyMakeup.copy(alpha = 0.35f), Modifier.weight(1f))
+                    StatTile("Điểm khả dụng", "${availablePoints}đ", tokens.warningText, tokens.warningText, AmberReward.copy(alpha = 0.12f), AmberReward.copy(alpha = 0.28f), Modifier.weight(1f))
+                    StatTile("Thưởng đã mở", "$unlockedCount/${sortedMilestones.size}", tokens.successText, tokens.successText, EmeraldSuccess.copy(alpha = 0.12f), EmeraldSuccess.copy(alpha = 0.28f), Modifier.weight(1f))
+                    StatTile("Chuỗi đạt ≥80%", "$streakDays ngày 🔥", tokens.warningText, tokens.warningText, Color(0xFFEA580C).copy(alpha = 0.12f), Color(0xFFEA580C).copy(alpha = 0.28f), Modifier.weight(1f))
+                    StatTile("Lượt bù", "$makeupCredits 🔄", tokens.infoText, tokens.infoText, SkyMakeup.copy(alpha = 0.12f), SkyMakeup.copy(alpha = 0.35f), Modifier.weight(1f))
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatTile("Việc tuần này", "${weekStats.done}/${weekStats.total}", MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant, tokens.glassSubSurface, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), Modifier.weight(1f))
-                        StatTile("Điểm khả dụng", "${availablePoints}đ", AmberReward, Color(0xFFB45309), AmberReward.copy(alpha = 0.12f), AmberReward.copy(alpha = 0.28f), Modifier.weight(1f))
+                        StatTile("Điểm khả dụng", "${availablePoints}đ", tokens.warningText, tokens.warningText, AmberReward.copy(alpha = 0.12f), AmberReward.copy(alpha = 0.28f), Modifier.weight(1f))
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatTile("Thưởng đã mở", "$unlockedCount/${sortedMilestones.size}", EmeraldSuccess, Color(0xFF047857), EmeraldSuccess.copy(alpha = 0.12f), EmeraldSuccess.copy(alpha = 0.28f), Modifier.weight(1f))
-                        StatTile("Chuỗi đạt ≥80%", "$streakDays ngày 🔥", Color(0xFFEA580C), Color(0xFFC2410C), Color(0xFFEA580C).copy(alpha = 0.12f), Color(0xFFEA580C).copy(alpha = 0.28f), Modifier.weight(1f))
+                        StatTile("Thưởng đã mở", "$unlockedCount/${sortedMilestones.size}", tokens.successText, tokens.successText, EmeraldSuccess.copy(alpha = 0.12f), EmeraldSuccess.copy(alpha = 0.28f), Modifier.weight(1f))
+                        StatTile("Chuỗi đạt ≥80%", "$streakDays ngày 🔥", tokens.warningText, tokens.warningText, Color(0xFFEA580C).copy(alpha = 0.12f), Color(0xFFEA580C).copy(alpha = 0.28f), Modifier.weight(1f))
                     }
-                    StatTile("Lượt bù", "$makeupCredits 🔄", SkyMakeup, SkyMakeup, SkyMakeup.copy(alpha = 0.12f), SkyMakeup.copy(alpha = 0.35f), Modifier.fillMaxWidth())
+                    StatTile("Lượt bù", "$makeupCredits 🔄", tokens.infoText, tokens.infoText, SkyMakeup.copy(alpha = 0.12f), SkyMakeup.copy(alpha = 0.35f), Modifier.fillMaxWidth())
                 }
             }
         }
@@ -347,26 +364,34 @@ private fun ProgressChartCard(
 
         when (chartMode) {
             ChartMode.DAYS -> {
-                val values = (0..6).map { d -> DateUtils.DAY_LABELS[d] to getDayStats(selectedWeek, d).percent }
+                val values = remember(bundle.tasks, selectedWeek) {
+                    (0..6).map { d -> DateUtils.DAY_LABELS[d] to getDayStats(selectedWeek, d).percent }
+                }
                 BarChartView(
                     bars = values,
                     highlightedIndex = selectedDay,
-                    baseColor = Color(0xFFA5B4FC),
-                    highlightColor = Color(0xFF4F46E5)
+                    baseColor = tokens.accentPrimary.copy(alpha = 0.35f),
+                    highlightColor = tokens.accentPrimary,
+                    highlightLabelColor = tokens.accentText
                 )
             }
             ChartMode.WEEKS -> {
-                val values = (1..bundle.totalWeeks).map { w -> "Tuần $w" to getWeekStats(w).percent }
+                val values = remember(bundle.tasks, bundle.totalWeeks) {
+                    (1..bundle.totalWeeks).map { w -> "Tuần $w" to getWeekStats(w).percent }
+                }
                 BarChartView(
                     bars = values,
                     highlightedIndex = selectedWeek - 1,
-                    baseColor = Color(0xFF6EE7B7),
-                    highlightColor = Color(0xFF10B981)
+                    baseColor = EmeraldSuccess.copy(alpha = 0.38f),
+                    highlightColor = EmeraldSuccess,
+                    highlightLabelColor = tokens.successText
                 )
             }
             ChartMode.CATEGORIES -> {
-                val counts = TaskCategory.entries.map { cat ->
-                    cat to bundle.tasks.count { it.week == selectedWeek && it.category == cat }
+                val counts = remember(bundle.tasks, selectedWeek) {
+                    TaskCategory.entries.map { cat ->
+                        cat to bundle.tasks.count { it.week == selectedWeek && it.category == cat }
+                    }
                 }
                 CategoryDonutChart(counts = counts)
             }
@@ -399,7 +424,7 @@ private fun StatTile(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontSize = 11.sp,
-                color = if (tokens.isDark) MaterialTheme.colorScheme.onSurfaceVariant else labelColor,
+                color = labelColor,
                 textAlign = TextAlign.Center,
                 maxLines = 1
             )
@@ -422,7 +447,7 @@ private fun ChartTabPill(label: String, selected: Boolean, onClick: () -> Unit, 
         onClick = onClick,
         shape = RoundedCornerShape(6.dp),
         color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-        shadowElevation = if (selected) 1.dp else 0.dp,
+        shadowElevation = 0.dp,
         modifier = modifier.minimumInteractiveComponentSize()
     ) {
         Text(
@@ -441,9 +466,17 @@ private fun BarChartView(
     bars: List<Pair<String, Int>>,
     highlightedIndex: Int,
     baseColor: Color,
-    highlightColor: Color
+    highlightColor: Color,
+    highlightLabelColor: Color
 ) {
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+    val animatedRatios = bars.mapIndexed { idx, (_, pct) ->
+        animateFloatAsState(
+            targetValue = (pct / 100f).coerceIn(0f, 1f),
+            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+            label = "chart_bar_$idx"
+        )
+    }
     Column {
         Box(
             modifier = Modifier
@@ -461,7 +494,8 @@ private fun BarChartView(
                     val slotW = w / bars.size
                     val barW = (slotW * 0.54f).coerceAtMost(34.dp.toPx())
                     bars.forEachIndexed { idx, (_, pct) ->
-                        val barH = (h * (pct / 100f)).coerceAtLeast(if (pct > 0) 4.dp.toPx() else 2.dp.toPx())
+                        val ratio = animatedRatios.getOrNull(idx)?.value ?: 0f
+                        val barH = (h * ratio).coerceAtLeast(if (pct > 0) 4.dp.toPx() else 2.dp.toPx())
                         val left = idx * slotW + (slotW - barW) / 2f
                         val top = h - barH
                         drawRoundRect(
@@ -485,7 +519,7 @@ private fun BarChartView(
                         text = lbl,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (idx == highlightedIndex) FontWeight.Bold else FontWeight.SemiBold,
-                        color = if (idx == highlightedIndex) highlightColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (idx == highlightedIndex) highlightLabelColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
                     Text(

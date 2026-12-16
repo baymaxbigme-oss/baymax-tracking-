@@ -1,10 +1,22 @@
 package com.example
 
+import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +52,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Keyboard
@@ -48,7 +61,6 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FloatingActionButton
@@ -89,6 +101,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,7 +148,11 @@ import com.example.ui.theme.LocalAppThemeTokens
 import com.example.ui.theme.RoseAlert
 import com.example.ui.theme.ThoiGianBieuTheme
 import com.example.ui.theme.VioletBonus
+import com.example.viewmodel.FocusTimerState
 import com.example.viewmodel.MainViewModel
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -143,9 +160,40 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        enableHighestRefreshRate()
         setContent {
             val viewModel: MainViewModel = viewModel()
             ThoiGianBieuRoot(viewModel = viewModel)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        enableHighestRefreshRate()
+    }
+
+    private fun enableHighestRefreshRate() {
+        try {
+            val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+            val activeMode = currentDisplay.mode ?: return
+            val bestMode = currentDisplay.supportedModes
+                .filter {
+                    it.physicalWidth == activeMode.physicalWidth &&
+                        it.physicalHeight == activeMode.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate } ?: return
+            val attrs = window.attributes
+            if (attrs.preferredDisplayModeId != bestMode.modeId || attrs.preferredRefreshRate != bestMode.refreshRate) {
+                attrs.preferredDisplayModeId = bestMode.modeId
+                attrs.preferredRefreshRate = bestMode.refreshRate
+                window.attributes = attrs
+            }
+        } catch (_: Throwable) {
         }
     }
 }
@@ -164,10 +212,11 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
     val categoryFilter by viewModel.categoryFilter.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchAllWeek by viewModel.searchAllWeek.collectAsStateWithLifecycle()
-    val clockText by viewModel.clockText.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val confettiTrigger by viewModel.confettiTrigger.collectAsStateWithLifecycle()
-    val focusState by viewModel.focusState.collectAsStateWithLifecycle()
+    val focusRunning by remember(viewModel) {
+        viewModel.focusState.map { it.isRunning }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
     val ambientPlaying by viewModel.ambientPlaying.collectAsStateWithLifecycle()
     val ambientType by viewModel.ambientType.collectAsStateWithLifecycle()
     val ambientVolume by viewModel.ambientVolume.collectAsStateWithLifecycle()
@@ -269,6 +318,22 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
     }
 
     ThoiGianBieuTheme(themeSettings = themeSettings) {
+        val rootTokens = LocalAppThemeTokens.current
+        val activity = LocalContext.current as? ComponentActivity
+        LaunchedEffect(rootTokens.isBackdropDark, activity) {
+            activity?.enableEdgeToEdge(
+                statusBarStyle = if (rootTokens.isBackdropDark) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                },
+                navigationBarStyle = if (rootTokens.isBackdropDark) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -416,7 +481,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                 topBar = {
                                     TopAppHeader(
                                         activeEmail = activeEmail,
-                                        clockText = clockText,
+                                        clockFlow = viewModel.clockText,
                                         themeSettings = themeSettings,
                                         activeLayoutMode = activeLayoutMode,
                                         isCompactWidth = isCompactWidth,
@@ -436,7 +501,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                         MobileBottomNavBar(
                                             currentTab = currentTab,
                                             ambientPlaying = ambientPlaying,
-                                            focusRunning = focusState.isRunning,
+                                            focusRunning = focusRunning,
                                             onSelectTab = { viewModel.selectTab(it) },
                                             onOpenFocus = { showFocusDialog = true },
                                             onOpenSound = { showSoundDialog = true }
@@ -452,7 +517,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                                 showTaskDialog = true
                                             },
                                             containerColor = tokens.accentPrimary,
-                                            contentColor = Color.White,
+                                            contentColor = tokens.onAccent,
                                             shape = CircleShape,
                                             elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
                                             modifier = Modifier
@@ -492,23 +557,41 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                             )
                                         }
 
-                                        when {
-                                            currentTab == MainTab.WORKFLOW -> {
-                                                WorkflowSection(
-                                                    bundle = activeBundle,
-                                                    weekFilter = workflowWeekFilter,
-                                                    selectedTaskId = workflowTaskId,
-                                                    onBackToSchedule = { viewModel.selectTab(MainTab.SCHEDULE) },
-                                                    onWeekFilterChange = { viewModel.setWorkflowWeekFilter(it) },
-                                                    onSelectTask = { viewModel.selectWorkflowTask(it) },
-                                                    onAddStep = { tid, title -> viewModel.addWorkflowStep(tid, title) },
-                                                    onAddQuickThreeSteps = { tid -> viewModel.addQuickThreeSteps(tid) },
-                                                    onToggleStep = { t, st -> viewModel.toggleWorkflowStep(t, st) },
-                                                    onMoveStep = { t, st, dir -> viewModel.moveWorkflowStep(t, st, dir) },
-                                                    onDeleteStep = { sid -> viewModel.deleteWorkflowStep(sid) }
-                                                )
-                                            }
-                                            !isMobileLayout -> {
+                                        val contentTarget = when {
+                                            currentTab == MainTab.WORKFLOW -> "WORKFLOW"
+                                            !isMobileLayout -> "DESKTOP_HOME"
+                                            else -> currentTab.name
+                                        }
+                                        AnimatedContent(
+                                            targetState = contentTarget,
+                                            transitionSpec = {
+                                                (fadeIn(tween(180)) + slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 32 })
+                                                    .togetherWith(fadeOut(tween(120)))
+                                                    .using(SizeTransform(clip = false))
+                                            },
+                                            label = "main_tab_transition"
+                                        ) { targetKey ->
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                                            ) {
+                                                when (targetKey) {
+                                                    "WORKFLOW" -> {
+                                                        WorkflowSection(
+                                                            bundle = activeBundle,
+                                                            weekFilter = workflowWeekFilter,
+                                                            selectedTaskId = workflowTaskId,
+                                                            onBackToSchedule = { viewModel.selectTab(MainTab.SCHEDULE) },
+                                                            onWeekFilterChange = { viewModel.setWorkflowWeekFilter(it) },
+                                                            onSelectTask = { viewModel.selectWorkflowTask(it) },
+                                                            onAddStep = { tid, title -> viewModel.addWorkflowStep(tid, title) },
+                                                            onAddQuickThreeSteps = { tid -> viewModel.addQuickThreeSteps(tid) },
+                                                            onToggleStep = { t, st -> viewModel.toggleWorkflowStep(t, st) },
+                                                            onMoveStep = { t, st, dir -> viewModel.moveWorkflowStep(t, st, dir) },
+                                                            onDeleteStep = { sid -> viewModel.deleteWorkflowStep(sid) }
+                                                        )
+                                                    }
+                                                    "DESKTOP_HOME" -> {
                                                 // Desktop (PC) View matching HTML: Progress row (7:5 on wide), then Schedule (8:4 on wide) + Rewards
                                                 Box(
                                                     modifier = Modifier.onGloballyPositioned { coords ->
@@ -688,7 +771,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                                     }
                                                 }
                                             }
-                                            currentTab == MainTab.SCHEDULE -> {
+                                                    "SCHEDULE" -> {
                                                 ScheduleSection(
                                                     bundle = activeBundle,
                                                     selectedWeek = selectedWeek,
@@ -725,7 +808,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                                     }
                                                 )
                                             }
-                                            currentTab == MainTab.PROGRESS -> {
+                                                    "PROGRESS" -> {
                                                 ProgressSection(
                                                     bundle = activeBundle,
                                                     selectedWeek = selectedWeek,
@@ -742,7 +825,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                                     isDesktopWide = false
                                                 )
                                             }
-                                            currentTab == MainTab.REWARDS -> {
+                                                    "REWARDS" -> {
                                                 RewardsSection(
                                                     bundle = activeBundle,
                                                     weekStats = weekStats,
@@ -767,6 +850,8 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                                     onDeleteReward = { r -> viewModel.deleteCustomReward(r.id) },
                                                     onRedeemReward = { r -> viewModel.redeemReward(r) }
                                                 )
+                                                    }
+                                                }
                                             }
                                         }
 
@@ -776,9 +861,9 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                 }
                             }
 
-                            // Mini Floating Focus & Sound Control Bar
-                            MiniFloatingControlBar(
-                                focusState = focusState,
+                            // Mini Floating Focus & Sound Control Bar (isolated StateFlow collection)
+                            MiniFloatingControlBarHost(
+                                focusFlow = viewModel.focusState,
                                 ambientPlaying = ambientPlaying,
                                 onOpenFocus = { showFocusDialog = true },
                                 onToggleFocus = { viewModel.toggleFocusRunning() },
@@ -863,8 +948,9 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                 }
 
                 if (showFocusDialog) {
+                    val dialogFocusState by viewModel.focusState.collectAsStateWithLifecycle()
                     FocusTimerDialog(
-                        focusState = focusState,
+                        focusState = dialogFocusState,
                         onDismiss = { showFocusDialog = false },
                         onSelectPresetMinutes = { viewModel.setFocusPresetMinutes(it) },
                         onToggleRunning = { viewModel.toggleFocusRunning() },
@@ -1026,7 +1112,7 @@ private fun keyToShortcutString(key: Key): String? = when (key) {
 @Composable
 private fun TopAppHeader(
     activeEmail: String,
-    clockText: String,
+    clockFlow: StateFlow<String>,
     themeSettings: ThemeSettings,
     activeLayoutMode: AppLayoutMode,
     isCompactWidth: Boolean,
@@ -1119,36 +1205,32 @@ private fun TopAppHeader(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (tokens.isDark) EmeraldSuccess else Color(0xFF047857),
+                                    color = tokens.successText,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }
                         }
                     }
-                    Text(
-                        text = clockText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    HeaderClockText(clockFlow = clockFlow)
                 }
 
-                // Dual PC / ĐT segmented switch matching #btnViewDesktop / #btnViewMobile
+                // Dual PC / Mobile icon-only segmented switch matching #btnViewDesktop / #btnViewMobile
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                 ) {
                     Row(modifier = Modifier.padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        LayoutModeChip(
-                            label = "PC",
+                        LayoutModeIconChip(
+                            icon = Icons.Default.Computer,
+                            contentDescription = "Giao diện PC",
                             selected = activeLayoutMode == AppLayoutMode.DESKTOP,
                             onClick = { onSelectLayoutMode(AppLayoutMode.DESKTOP) },
                             modifier = Modifier.testTag("btn_view_desktop")
                         )
-                        LayoutModeChip(
-                            label = "ĐT",
+                        LayoutModeIconChip(
+                            icon = Icons.Default.Smartphone,
+                            contentDescription = "Giao diện Điện thoại",
                             selected = activeLayoutMode == AppLayoutMode.MOBILE,
                             onClick = { onSelectLayoutMode(AppLayoutMode.MOBILE) },
                             modifier = Modifier.testTag("btn_view_mobile")
@@ -1206,11 +1288,11 @@ private fun TopAppHeader(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Add, contentDescription = null, tint = tokens.onAccent, modifier = Modifier.size(16.dp))
                             Text(
                                 text = if (isCompactWidth) "Thêm" else "Thêm công việc",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
+                                color = tokens.onAccent,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -1222,27 +1304,76 @@ private fun TopAppHeader(
 }
 
 @Composable
-private fun LayoutModeChip(
-    label: String,
+private fun HeaderClockText(clockFlow: StateFlow<String>) {
+    val clockText by clockFlow.collectAsStateWithLifecycle()
+    Text(
+        text = clockText,
+        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
+private fun MiniFloatingControlBarHost(
+    focusFlow: StateFlow<FocusTimerState>,
+    ambientPlaying: Boolean,
+    onOpenFocus: () -> Unit,
+    onToggleFocus: () -> Unit,
+    onToggleAmbient: () -> Unit,
+    onOpenSound: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focusState by focusFlow.collectAsStateWithLifecycle()
+    MiniFloatingControlBar(
+        focusState = focusState,
+        ambientPlaying = ambientPlaying,
+        onOpenFocus = onOpenFocus,
+        onToggleFocus = onToggleFocus,
+        onToggleAmbient = onToggleAmbient,
+        onOpenSound = onOpenSound,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun LayoutModeIconChip(
+    icon: ImageVector,
+    contentDescription: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalAppThemeTokens.current
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+        animationSpec = tween(durationMillis = 180),
+        label = "layout_chip_bg"
+    )
+    val iconColor by animateColorAsState(
+        targetValue = if (selected) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = 180),
+        label = "layout_chip_icon"
+    )
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
-        color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-        shadowElevation = if (selected) 1.dp else 0.dp,
+        color = bgColor,
+        shadowElevation = 0.dp,
         modifier = modifier.minimumInteractiveComponentSize()
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = if (selected) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-        )
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = iconColor,
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 
@@ -1308,7 +1439,7 @@ private fun MobileBottomNavBar(
                 icon = Icons.Default.Timer,
                 label = "Tập trung",
                 selected = focusRunning,
-                activeColor = RoseAlert,
+                activeColor = tokens.dangerText,
                 activeBg = RoseAlert.copy(alpha = 0.12f),
                 onClick = onOpenFocus,
                 modifier = Modifier
@@ -1319,7 +1450,7 @@ private fun MobileBottomNavBar(
                 icon = Icons.Default.Headphones,
                 label = "Nhạc nền",
                 selected = ambientPlaying,
-                activeColor = VioletBonus,
+                activeColor = tokens.bonusText,
                 activeBg = VioletBonus.copy(alpha = 0.12f),
                 onClick = onOpenSound,
                 modifier = Modifier
@@ -1449,7 +1580,7 @@ private fun LeftToolDrawer(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Surface(
                             onClick = { onSetLayoutMode(AppLayoutMode.DESKTOP) },
                             shape = RoundedCornerShape(10.dp),
@@ -1463,24 +1594,15 @@ private fun LeftToolDrawer(
                                 .minimumInteractiveComponentSize()
                                 .testTag("drawer_view_desktop")
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 10.dp)
                             ) {
                                 Icon(
-                                    Icons.Default.Tv,
-                                    contentDescription = null,
-                                    tint = if (activeLayoutMode == AppLayoutMode.DESKTOP) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = "Giao diện PC",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (activeLayoutMode == AppLayoutMode.DESKTOP) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
+                                    Icons.Default.Computer,
+                                    contentDescription = "Giao diện PC",
+                                    tint = if (activeLayoutMode == AppLayoutMode.DESKTOP) tokens.onAccent else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -1498,24 +1620,15 @@ private fun LeftToolDrawer(
                                 .minimumInteractiveComponentSize()
                                 .testTag("drawer_view_mobile")
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 10.dp)
                             ) {
                                 Icon(
                                     Icons.Default.Smartphone,
-                                    contentDescription = null,
-                                    tint = if (activeLayoutMode == AppLayoutMode.MOBILE) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = "Giao diện ĐT",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (activeLayoutMode == AppLayoutMode.MOBILE) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
+                                    contentDescription = "Giao diện Điện thoại",
+                                    tint = if (activeLayoutMode == AppLayoutMode.MOBILE) tokens.onAccent else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -1548,7 +1661,7 @@ private fun LeftToolDrawer(
                 icon = Icons.Default.CardGiftcard,
                 label = "Phần thưởng & Cột mốc",
                 selected = currentTab == MainTab.REWARDS,
-                tint = AmberReward,
+                tint = tokens.warningText,
                 modifier = Modifier.testTag("drawer_nav_rewards")
             ) { onNavigateTab(MainTab.REWARDS) }
 
@@ -1556,7 +1669,7 @@ private fun LeftToolDrawer(
                 icon = Icons.AutoMirrored.Filled.ListAlt,
                 label = "Quy trình công việc",
                 selected = currentTab == MainTab.WORKFLOW,
-                tint = Color(0xFF06B6D4),
+                tint = tokens.infoText,
                 modifier = Modifier.testTag("drawer_nav_workflow")
             ) { onNavigateTab(MainTab.WORKFLOW) }
 
@@ -1567,7 +1680,7 @@ private fun LeftToolDrawer(
                 icon = Icons.Default.Timer,
                 label = "Chế độ Tập trung",
                 selected = false,
-                tint = RoseAlert
+                tint = tokens.dangerText
             ) { onOpenFocus() }
 
             Surface(
@@ -1583,7 +1696,7 @@ private fun LeftToolDrawer(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
-                    Icon(Icons.Default.Headphones, contentDescription = null, tint = VioletBonus, modifier = Modifier.size(19.dp))
+                    Icon(Icons.Default.Headphones, contentDescription = null, tint = tokens.bonusText, modifier = Modifier.size(19.dp))
                     Text(
                         text = "Nhạc & Âm thanh",
                         style = MaterialTheme.typography.bodyMedium,
@@ -1607,7 +1720,7 @@ private fun LeftToolDrawer(
                 icon = Icons.Default.AutoAwesome,
                 label = "Lịch sử Wrapped",
                 selected = false,
-                tint = AmberReward
+                tint = tokens.warningText
             ) { onOpenWrapped() }
 
             Spacer(Modifier.height(10.dp))
@@ -1654,7 +1767,7 @@ private fun LeftToolDrawer(
                 icon = Icons.Default.Download,
                 label = "Lịch & Sao lưu",
                 selected = false,
-                tint = EmeraldSuccess
+                tint = tokens.successText
             ) { onOpenTools() }
 
             DrawerNavItem(
@@ -1669,7 +1782,7 @@ private fun LeftToolDrawer(
                 icon = Icons.Default.Refresh,
                 label = "Đặt lại tuần này",
                 selected = false,
-                tint = RoseAlert
+                tint = tokens.dangerText
             ) { onOpenResetWeek() }
         }
     }

@@ -886,6 +886,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             preset = preset,
             customImagePath = "",
             useBundledWallpaper = false,
+            customBgColorHex = null,
             accentColorHex = preset.defaultAccentHex,
             autoDarkFromImage = false
         )
@@ -943,6 +944,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val newTheme = bundle.theme.copy(
             customImagePath = path,
             useBundledWallpaper = false,
+            customBgColorHex = null,
             accentColorHex = extracted.accentColorHex,
             autoDarkFromImage = extracted.isDark
         )

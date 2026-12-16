@@ -30,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -69,7 +70,7 @@ fun RewardsSection(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalAppThemeTokens.current
-    val sortedMilestones = bundle.milestones.sortedBy { it.percent }
+    val sortedMilestones = remember(bundle.milestones) { bundle.milestones.sortedBy { it.percent } }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // Achievement Badges
@@ -80,13 +81,13 @@ fun RewardsSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = Color(0xFFF97316), modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = tokens.warningText, modifier = Modifier.size(16.dp))
                     Text("Huy hiệu thành tích", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 }
                 Text(
                     text = "${badges.count { it.unlocked }}/${badges.size}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFEA580C),
+                    color = tokens.warningText,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -133,7 +134,7 @@ fun RewardsSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = AmberReward, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = tokens.warningText, modifier = Modifier.size(19.dp))
                         Text("Thưởng theo mốc tuần", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     }
                     Text(
@@ -156,8 +157,8 @@ fun RewardsSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFFB45309), modifier = Modifier.size(14.dp))
-                        Text("Thêm mốc", style = MaterialTheme.typography.labelSmall, color = if (tokens.isDark) AmberReward else Color(0xFFB45309), fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Default.Add, contentDescription = null, tint = tokens.warningText, modifier = Modifier.size(14.dp))
+                        Text("Thêm mốc", style = MaterialTheme.typography.labelSmall, color = tokens.warningText, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -206,7 +207,7 @@ fun RewardsSection(
                                         text = "MỐC ${m.percent}%",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (unlocked) Color(0xFFB45309) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (unlocked) tokens.warningText else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Surface(
@@ -221,7 +222,7 @@ fun RewardsSection(
                                                 Icon(
                                                     if (unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
                                                     contentDescription = null,
-                                                    tint = if (unlocked) Color(0xFF047857) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    tint = if (unlocked) tokens.successText else MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(11.dp)
                                                 )
                                                 Text(
@@ -229,7 +230,7 @@ fun RewardsSection(
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = if (unlocked) Color(0xFF047857) else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = if (unlocked) tokens.successText else MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                         }
@@ -260,7 +261,7 @@ fun RewardsSection(
                                         Text(
                                             text = "✨ ${m.bonusTip}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (tokens.isDark) AmberReward else Color(0xFF78350F),
+                                            color = tokens.warningText,
                                             fontWeight = FontWeight.Medium,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                                         )
@@ -282,7 +283,7 @@ fun RewardsSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = VioletBonus, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = tokens.bonusText, modifier = Modifier.size(19.dp))
                         Text("Đổi điểm lấy thưởng", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     }
                     Text(
@@ -305,8 +306,8 @@ fun RewardsSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = VioletBonus, modifier = Modifier.size(14.dp))
-                        Text("Thêm", style = MaterialTheme.typography.labelSmall, color = VioletBonus, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Default.Add, contentDescription = null, tint = tokens.bonusText, modifier = Modifier.size(14.dp))
+                        Text("Thêm", style = MaterialTheme.typography.labelSmall, color = tokens.bonusText, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -363,7 +364,7 @@ fun RewardsSection(
                                                 Text(
                                                     text = "${r.redeemedCount}x",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = Color(0xFF047857),
+                                                    color = tokens.successText,
                                                     fontWeight = FontWeight.SemiBold,
                                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                                 )
@@ -409,7 +410,7 @@ fun RewardsSection(
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable { onDeleteReward(r) }
                                 ) {
-                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Xóa phần thưởng", tint = RoseAlert, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Xóa phần thưởng", tint = tokens.dangerText, modifier = Modifier.size(15.dp))
                                 }
                             }
                         }

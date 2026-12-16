@@ -338,7 +338,7 @@ fun TaskEditorDialog(
                                 onDismiss()
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = tokens.onAccent),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.testTag("save_task_button")
                     ) {
@@ -449,7 +449,7 @@ fun MilestoneEditorDialog(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     if (editingMilestone != null && canDelete) {
                         TextButton(onClick = { onDelete(editingMilestone.id); onDismiss() }) {
-                            Text("Xóa mốc", color = RoseAlert, fontWeight = FontWeight.Bold)
+                            Text("Xóa mốc", color = LocalAppThemeTokens.current.dangerText, fontWeight = FontWeight.Bold)
                         }
                     } else {
                         Spacer(Modifier.width(1.dp))
@@ -464,7 +464,7 @@ fun MilestoneEditorDialog(
                                     onDismiss()
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = AmberReward, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberReward, contentColor = Color(0xFF0F172A)),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Text("Lưu mốc", fontWeight = FontWeight.Bold)
@@ -560,7 +560,7 @@ fun TemplatesDialog(
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = EmeraldSuccess)
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = LocalAppThemeTokens.current.successText)
                         Text("Mẫu lịch trình nhanh", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Đóng") }
@@ -602,7 +602,7 @@ fun ConfirmResetWeekDialog(
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(shape = RoundedCornerShape(10.dp), color = RoseAlert.copy(alpha = 0.14f), modifier = Modifier.size(38.dp)) {
-                        Icon(Icons.Default.Warning, contentDescription = null, tint = RoseAlert, modifier = Modifier.padding(8.dp))
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = LocalAppThemeTokens.current.dangerText, modifier = Modifier.padding(8.dp))
                     }
                     Text("Đặt lại Tuần $selectedWeek?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
@@ -647,7 +647,7 @@ fun ConfirmMakeupDialog(
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = onConfirm,
-                        colors = ButtonDefaults.buttonColors(containerColor = SkyMakeup, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0369A1), contentColor = Color.White),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("Dùng 1 Lượt bù", fontWeight = FontWeight.Bold) }
                 }
