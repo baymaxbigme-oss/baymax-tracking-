@@ -1,0 +1,6 @@
+{
+  "name": "Baymaxie Tracking",
+  "description": "Quản lý lịch trình đa tuần, điểm thưởng cột mốc, quy trình công việc, Pomodoro, âm thanh tập trung và Wrapped.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

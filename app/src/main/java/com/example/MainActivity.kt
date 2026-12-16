@@ -1,0 +1,1729 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.model.AppLayoutMode
+import com.example.model.CustomReward
+import com.example.model.MainTab
+import com.example.model.Milestone
+import com.example.model.ScheduleTask
+import com.example.model.ScheduleViewMode
+import com.example.model.ThemeSettings
+import com.example.ui.components.AppWallpaperBackdrop
+import com.example.ui.components.ConfettiOverlay
+import com.example.ui.components.EmojiOrImageIcon
+import com.example.ui.components.GlassCard
+import com.example.ui.components.ToastBanner
+import com.example.ui.modals.AccountProfileDialog
+import com.example.ui.modals.ConfirmMakeupDialog
+import com.example.ui.modals.ConfirmResetWeekDialog
+import com.example.ui.modals.FocusTimerDialog
+import com.example.ui.modals.MilestoneEditorDialog
+import com.example.ui.modals.MiniFloatingControlBar
+import com.example.ui.modals.OptimizeWallpaperDialog
+import com.example.ui.modals.RewardEditorDialog
+import com.example.ui.modals.SecurityPinDialog
+import com.example.ui.modals.ShortcutsDialog
+import com.example.ui.modals.SoundStudioDialog
+import com.example.ui.modals.TaskEditorDialog
+import com.example.ui.modals.TemplatesDialog
+import com.example.ui.modals.ThemeCustomizationDialog
+import com.example.ui.modals.ToolsBackupDialog
+import com.example.ui.modals.WrappedStoryDialog
+import com.example.ui.screens.ProgressSection
+import com.example.ui.screens.RewardsSection
+import com.example.ui.screens.ScheduleSection
+import com.example.ui.screens.WeekStripCard
+import com.example.ui.screens.WorkflowSection
+import com.example.ui.theme.AmberReward
+import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.LocalAppThemeTokens
+import com.example.ui.theme.RoseAlert
+import com.example.ui.theme.ThoiGianBieuTheme
+import com.example.ui.theme.VioletBonus
+import com.example.viewmodel.MainViewModel
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val viewModel: MainViewModel = viewModel()
+            ThoiGianBieuRoot(viewModel = viewModel)
+        }
+    }
+}
+
+@Composable
+private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
+    val bundle by viewModel.currentBundle.collectAsStateWithLifecycle()
+    val activeEmail by viewModel.activeEmail.collectAsStateWithLifecycle()
+    val savedEmails by viewModel.savedEmails.collectAsStateWithLifecycle()
+    val selectedWeek by viewModel.selectedWeek.collectAsStateWithLifecycle()
+    val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
+    val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
+    val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
+    val chartMode by viewModel.chartMode.collectAsStateWithLifecycle()
+    val statusFilter by viewModel.statusFilter.collectAsStateWithLifecycle()
+    val categoryFilter by viewModel.categoryFilter.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val searchAllWeek by viewModel.searchAllWeek.collectAsStateWithLifecycle()
+    val clockText by viewModel.clockText.collectAsStateWithLifecycle()
+    val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val confettiTrigger by viewModel.confettiTrigger.collectAsStateWithLifecycle()
+    val focusState by viewModel.focusState.collectAsStateWithLifecycle()
+    val ambientPlaying by viewModel.ambientPlaying.collectAsStateWithLifecycle()
+    val ambientType by viewModel.ambientType.collectAsStateWithLifecycle()
+    val ambientVolume by viewModel.ambientVolume.collectAsStateWithLifecycle()
+    val ambientTone by viewModel.ambientTone.collectAsStateWithLifecycle()
+    val workflowTaskId by viewModel.workflowTaskId.collectAsStateWithLifecycle()
+    val workflowWeekFilter by viewModel.workflowWeekFilter.collectAsStateWithLifecycle()
+    val startupLockEmail by viewModel.startupLockEmail.collectAsStateWithLifecycle()
+    val pendingAccountSwitch by viewModel.pendingAccountSwitch.collectAsStateWithLifecycle()
+    val pendingMakeupTask by viewModel.pendingMakeupTask.collectAsStateWithLifecycle()
+    val autoShowWrappedMonth by viewModel.autoShowWrappedMonth.collectAsStateWithLifecycle()
+    val savedLayoutMode by viewModel.savedLayoutMode.collectAsStateWithLifecycle()
+    val shortcutsEnabled by viewModel.shortcutsEnabled.collectAsStateWithLifecycle()
+    val shortcutBindings by viewModel.shortcutBindings.collectAsStateWithLifecycle()
+    val pendingWallpaperPrompt by viewModel.pendingWallpaperPrompt.collectAsStateWithLifecycle()
+
+    // Dialog states
+    var showTaskDialog by remember { mutableStateOf(false) }
+    var editingTask by remember { mutableStateOf<ScheduleTask?>(null) }
+    var taskDialogInitialDay by remember { mutableStateOf(selectedDay) }
+
+    var showMilestoneDialog by remember { mutableStateOf(false) }
+    var editingMilestone by remember { mutableStateOf<Milestone?>(null) }
+
+    var showRewardDialog by remember { mutableStateOf(false) }
+    var editingReward by remember { mutableStateOf<CustomReward?>(null) }
+
+    var showTemplatesDialog by remember { mutableStateOf(false) }
+    var showResetWeekDialog by remember { mutableStateOf(false) }
+    var showFocusDialog by remember { mutableStateOf(false) }
+    var showSoundDialog by remember { mutableStateOf(false) }
+    var showWrappedDialog by remember { mutableStateOf(false) }
+    var wrappedDemoInitial by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
+    var showToolsDialog by remember { mutableStateOf(false) }
+    var showAccountDialog by remember { mutableStateOf(false) }
+    var showShortcutsDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(autoShowWrappedMonth) {
+        if (autoShowWrappedMonth) {
+            wrappedDemoInitial = false
+            showWrappedDialog = true
+            viewModel.consumeAutoWrappedFlag()
+        }
+    }
+
+    val themeSettings = bundle?.theme ?: ThemeSettings()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val mainScrollState = rememberScrollState()
+
+    var progressY by remember { mutableIntStateOf(0) }
+    var scheduleY by remember { mutableIntStateOf(0) }
+    var rewardsY by remember { mutableIntStateOf(0) }
+
+    val anyDialogOpen = showTaskDialog ||
+        showMilestoneDialog ||
+        showRewardDialog ||
+        showTemplatesDialog ||
+        showResetWeekDialog ||
+        showFocusDialog ||
+        showSoundDialog ||
+        showWrappedDialog ||
+        showThemeDialog ||
+        showToolsDialog ||
+        showAccountDialog ||
+        showShortcutsDialog ||
+        pendingMakeupTask != null ||
+        pendingWallpaperPrompt != null ||
+        startupLockEmail != null ||
+        pendingAccountSwitch != null
+
+    fun closeTopOverlay(): Boolean {
+        return when {
+            pendingWallpaperPrompt != null -> { viewModel.dismissWallpaperPrompt(); true }
+            showShortcutsDialog -> { showShortcutsDialog = false; true }
+            showTaskDialog -> { showTaskDialog = false; true }
+            showMilestoneDialog -> { showMilestoneDialog = false; true }
+            showRewardDialog -> { showRewardDialog = false; true }
+            showTemplatesDialog -> { showTemplatesDialog = false; true }
+            showResetWeekDialog -> { showResetWeekDialog = false; true }
+            pendingMakeupTask != null -> { viewModel.dismissMakeupDialog(); true }
+            showFocusDialog -> { showFocusDialog = false; true }
+            showSoundDialog -> { showSoundDialog = false; true }
+            showWrappedDialog -> { showWrappedDialog = false; true }
+            showThemeDialog -> { showThemeDialog = false; true }
+            showToolsDialog -> { showToolsDialog = false; true }
+            showAccountDialog -> { showAccountDialog = false; true }
+            drawerState.isOpen -> { scope.launch { drawerState.close() }; true }
+            else -> false
+        }
+    }
+
+    BackHandler(enabled = drawerState.isOpen || currentTab != MainTab.SCHEDULE) {
+        if (drawerState.isOpen) {
+            scope.launch { drawerState.close() }
+        } else {
+            viewModel.selectTab(MainTab.SCHEDULE)
+        }
+    }
+
+    ThoiGianBieuTheme(themeSettings = themeSettings) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
+                        return@onPreviewKeyEvent closeTopOverlay()
+                    }
+                    false
+                }
+                .onKeyEvent { ev ->
+                    if (!shortcutsEnabled || anyDialogOpen || drawerState.isOpen) return@onKeyEvent false
+                    if (ev.type != KeyEventType.KeyDown || ev.isCtrlPressed || ev.isMetaPressed || ev.isAltPressed) {
+                        return@onKeyEvent false
+                    }
+                    val pressed = keyToShortcutString(ev.key) ?: return@onKeyEvent false
+                    when (pressed) {
+                        shortcutBindings.newTask -> {
+                            editingTask = null
+                            taskDialogInitialDay = selectedDay
+                            showTaskDialog = true
+                            true
+                        }
+                        shortcutBindings.search -> {
+                            viewModel.selectTab(MainTab.SCHEDULE)
+                            true
+                        }
+                        shortcutBindings.focusTimer -> {
+                            showFocusDialog = true
+                            true
+                        }
+                        shortcutBindings.soundModal -> {
+                            showSoundDialog = true
+                            true
+                        }
+                        shortcutBindings.toggleView -> {
+                            viewModel.setViewMode(
+                                if (viewMode == ScheduleViewMode.DAY) ScheduleViewMode.WEEK_GRID else ScheduleViewMode.DAY
+                            )
+                            true
+                        }
+                        shortcutBindings.themeModal -> {
+                            showThemeDialog = true
+                            true
+                        }
+                        shortcutBindings.pauseTimer -> {
+                            viewModel.toggleFocusRunning()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+        ) {
+            AppWallpaperBackdrop(themeSettings = themeSettings)
+
+            if (bundle == null) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else {
+                val activeBundle = bundle!!
+                val tokens = LocalAppThemeTokens.current
+                val weekStats = remember(activeBundle, selectedWeek) {
+                    viewModel.getWeekStats(activeBundle, selectedWeek)
+                }
+                val overallPercent = remember(activeBundle) { viewModel.getOverallPercent(activeBundle) }
+                val availablePoints = remember(activeBundle) { viewModel.getAvailablePoints(activeBundle) }
+                val streakDays = remember(activeBundle) { viewModel.getStreakDays(activeBundle) }
+                val makeupCredits = remember(activeBundle) { viewModel.getAvailableMakeupCredits(activeBundle) }
+                val badges = remember(activeBundle) { viewModel.getBadges(activeBundle) }
+
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val activeLayoutMode = savedLayoutMode ?: if (maxWidth < 840.dp) AppLayoutMode.MOBILE else AppLayoutMode.DESKTOP
+                    val isMobileLayout = activeLayoutMode == AppLayoutMode.MOBILE
+                    val isDesktopWide = activeLayoutMode == AppLayoutMode.DESKTOP && maxWidth >= 840.dp
+                    val isCompactWidth = maxWidth < 520.dp
+
+                    ModalNavigationDrawer(
+                        drawerState = drawerState,
+                        drawerContent = {
+                            LeftToolDrawer(
+                                themeSettings = themeSettings,
+                                currentTab = currentTab,
+                                activeLayoutMode = activeLayoutMode,
+                                ambientPlaying = ambientPlaying,
+                                onClose = { scope.launch { drawerState.close() } },
+                                onSetLayoutMode = { mode ->
+                                    viewModel.setLayoutMode(mode)
+                                    scope.launch { drawerState.close() }
+                                },
+                                onNavigateTab = { tab ->
+                                    if (!isMobileLayout && tab != MainTab.WORKFLOW) {
+                                        viewModel.selectTab(MainTab.SCHEDULE)
+                                        scope.launch {
+                                            drawerState.close()
+                                            val targetY = when (tab) {
+                                                MainTab.PROGRESS -> progressY
+                                                MainTab.REWARDS -> rewardsY
+                                                else -> scheduleY
+                                            }
+                                            if (targetY > 0) {
+                                                mainScrollState.animateScrollTo(targetY)
+                                            }
+                                        }
+                                    } else {
+                                        viewModel.selectTab(tab)
+                                        scope.launch { drawerState.close() }
+                                    }
+                                },
+                                onOpenFocus = {
+                                    showFocusDialog = true
+                                    scope.launch { drawerState.close() }
+                                },
+                                onOpenSound = {
+                                    showSoundDialog = true
+                                    scope.launch { drawerState.close() }
+                                },
+                                onOpenWrapped = {
+                                    wrappedDemoInitial = false
+                                    showWrappedDialog = true
+                                    scope.launch { drawerState.close() }
+                                },
+                                onOpenTheme = {
+                                    showThemeDialog = true
+                                    scope.launch { drawerState.close() }
+                                },
+                                onOpenTools = {
+                                    showToolsDialog = true
+                                    scope.launch { drawerState.close() }
+                                },
+                                onOpenShortcuts = {
+                                    showShortcutsDialog = true
+                                    scope.launch { drawerState.close() }
+                                },
+                                onOpenResetWeek = {
+                                    showResetWeekDialog = true
+                                    scope.launch { drawerState.close() }
+                                }
+                            )
+                        }
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Scaffold(
+                                containerColor = Color.Transparent,
+                                contentWindowInsets = WindowInsets.safeDrawing,
+                                topBar = {
+                                    TopAppHeader(
+                                        activeEmail = activeEmail,
+                                        clockText = clockText,
+                                        themeSettings = themeSettings,
+                                        activeLayoutMode = activeLayoutMode,
+                                        isCompactWidth = isCompactWidth,
+                                        onOpenDrawer = { scope.launch { drawerState.open() } },
+                                        onOpenTheme = { showThemeDialog = true },
+                                        onSelectLayoutMode = { viewModel.setLayoutMode(it) },
+                                        onOpenAccount = { showAccountDialog = true },
+                                        onQuickAddTask = {
+                                            editingTask = null
+                                            taskDialogInitialDay = selectedDay
+                                            showTaskDialog = true
+                                        }
+                                    )
+                                },
+                                bottomBar = {
+                                    if (isMobileLayout) {
+                                        MobileBottomNavBar(
+                                            currentTab = currentTab,
+                                            ambientPlaying = ambientPlaying,
+                                            focusRunning = focusState.isRunning,
+                                            onSelectTab = { viewModel.selectTab(it) },
+                                            onOpenFocus = { showFocusDialog = true },
+                                            onOpenSound = { showSoundDialog = true }
+                                        )
+                                    }
+                                },
+                                floatingActionButton = {
+                                    if (isMobileLayout && currentTab != MainTab.WORKFLOW) {
+                                        FloatingActionButton(
+                                            onClick = {
+                                                editingTask = null
+                                                taskDialogInitialDay = selectedDay
+                                                showTaskDialog = true
+                                            },
+                                            containerColor = tokens.accentPrimary,
+                                            contentColor = Color.White,
+                                            shape = CircleShape,
+                                            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .testTag("add_task_fab")
+                                        ) {
+                                            Icon(Icons.Default.Add, contentDescription = "Thêm công việc mới", modifier = Modifier.size(28.dp))
+                                        }
+                                    }
+                                }
+                            ) { innerPadding ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding),
+                                    contentAlignment = Alignment.TopCenter
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .widthIn(max = 1280.dp)
+                                            .verticalScroll(mainScrollState)
+                                            .padding(horizontal = if (isCompactWidth) 10.dp else 16.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                                    ) {
+                                        if (currentTab != MainTab.WORKFLOW) {
+                                            WeekStripCard(
+                                                bundle = activeBundle,
+                                                selectedWeek = selectedWeek,
+                                                viewMode = viewMode,
+                                                getWeekStats = { w -> viewModel.getWeekStats(activeBundle, w) },
+                                                onSelectWeek = { viewModel.selectWeek(it) },
+                                                onAddWeek = { viewModel.addWeek() },
+                                                onDuplicateWeek = { viewModel.duplicateCurrentWeek() },
+                                                onOpenTemplates = { showTemplatesDialog = true },
+                                                onChangeViewMode = { viewModel.setViewMode(it) }
+                                            )
+                                        }
+
+                                        when {
+                                            currentTab == MainTab.WORKFLOW -> {
+                                                WorkflowSection(
+                                                    bundle = activeBundle,
+                                                    weekFilter = workflowWeekFilter,
+                                                    selectedTaskId = workflowTaskId,
+                                                    onBackToSchedule = { viewModel.selectTab(MainTab.SCHEDULE) },
+                                                    onWeekFilterChange = { viewModel.setWorkflowWeekFilter(it) },
+                                                    onSelectTask = { viewModel.selectWorkflowTask(it) },
+                                                    onAddStep = { tid, title -> viewModel.addWorkflowStep(tid, title) },
+                                                    onAddQuickThreeSteps = { tid -> viewModel.addQuickThreeSteps(tid) },
+                                                    onToggleStep = { t, st -> viewModel.toggleWorkflowStep(t, st) },
+                                                    onMoveStep = { t, st, dir -> viewModel.moveWorkflowStep(t, st, dir) },
+                                                    onDeleteStep = { sid -> viewModel.deleteWorkflowStep(sid) }
+                                                )
+                                            }
+                                            !isMobileLayout -> {
+                                                // Desktop (PC) View matching HTML: Progress row (7:5 on wide), then Schedule (8:4 on wide) + Rewards
+                                                Box(
+                                                    modifier = Modifier.onGloballyPositioned { coords ->
+                                                        progressY = coords.positionInParent().y.roundToInt()
+                                                    }
+                                                ) {
+                                                    ProgressSection(
+                                                        bundle = activeBundle,
+                                                        selectedWeek = selectedWeek,
+                                                        selectedDay = selectedDay,
+                                                        chartMode = chartMode,
+                                                        weekStats = weekStats,
+                                                        overallPercent = overallPercent,
+                                                        availablePoints = availablePoints,
+                                                        streakDays = streakDays,
+                                                        makeupCredits = makeupCredits,
+                                                        getWeekStats = { w -> viewModel.getWeekStats(activeBundle, w) },
+                                                        getDayStats = { w, d -> viewModel.getDayStats(activeBundle, w, d) },
+                                                        onChartModeChange = { viewModel.setChartMode(it) },
+                                                        isDesktopWide = isDesktopWide
+                                                    )
+                                                }
+
+                                                if (isDesktopWide) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                                        verticalAlignment = Alignment.Top
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .weight(8f)
+                                                                .onGloballyPositioned { coords ->
+                                                                    scheduleY = coords.positionInParent().y.roundToInt()
+                                                                }
+                                                        ) {
+                                                            ScheduleSection(
+                                                                bundle = activeBundle,
+                                                                selectedWeek = selectedWeek,
+                                                                selectedDay = selectedDay,
+                                                                viewMode = viewMode,
+                                                                statusFilter = statusFilter,
+                                                                categoryFilter = categoryFilter,
+                                                                searchQuery = searchQuery,
+                                                                searchAllWeek = searchAllWeek,
+                                                                getDayStats = { w, d -> viewModel.getDayStats(activeBundle, w, d) },
+                                                                isTaskLive = { t -> viewModel.isTaskHappeningNow(activeBundle, t) },
+                                                                onSelectDay = { viewModel.selectDay(it) },
+                                                                onSearchChange = { viewModel.setSearchQuery(it) },
+                                                                onSearchAllWeekChange = { viewModel.setSearchAllWeek(it) },
+                                                                onCategoryFilterChange = { viewModel.setCategoryFilter(it) },
+                                                                onStatusFilterChange = { viewModel.setStatusFilter(it) },
+                                                                onToggleTask = { viewModel.onToggleTaskClicked(it) },
+                                                                onOpenWorkflow = { viewModel.openWorkflowForTask(it) },
+                                                                onOpenFocus = { t ->
+                                                                    viewModel.prepareFocusForTask(t.title)
+                                                                    showFocusDialog = true
+                                                                },
+                                                                onEditTask = { t ->
+                                                                    editingTask = t
+                                                                    taskDialogInitialDay = t.day
+                                                                    showTaskDialog = true
+                                                                },
+                                                                onDeleteTask = { viewModel.deleteTask(it) },
+                                                                onMoveTask = { t, dir -> viewModel.moveTaskOrder(t, dir) },
+                                                                onQuickAddForDay = { d ->
+                                                                    editingTask = null
+                                                                    taskDialogInitialDay = d
+                                                                    showTaskDialog = true
+                                                                }
+                                                            )
+                                                        }
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .weight(4f)
+                                                                .onGloballyPositioned { coords ->
+                                                                    rewardsY = coords.positionInParent().y.roundToInt()
+                                                                }
+                                                        ) {
+                                                            RewardsSection(
+                                                                bundle = activeBundle,
+                                                                weekStats = weekStats,
+                                                                availablePoints = availablePoints,
+                                                                badges = badges,
+                                                                onAddMilestone = {
+                                                                    editingMilestone = null
+                                                                    showMilestoneDialog = true
+                                                                },
+                                                                onEditMilestone = { m ->
+                                                                    editingMilestone = m
+                                                                    showMilestoneDialog = true
+                                                                },
+                                                                onAddReward = {
+                                                                    editingReward = null
+                                                                    showRewardDialog = true
+                                                                },
+                                                                onEditReward = { r ->
+                                                                    editingReward = r
+                                                                    showRewardDialog = true
+                                                                },
+                                                                onDeleteReward = { r -> viewModel.deleteCustomReward(r.id) },
+                                                                onRedeemReward = { r -> viewModel.redeemReward(r) }
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier.onGloballyPositioned { coords ->
+                                                            scheduleY = coords.positionInParent().y.roundToInt()
+                                                        }
+                                                    ) {
+                                                        ScheduleSection(
+                                                            bundle = activeBundle,
+                                                            selectedWeek = selectedWeek,
+                                                            selectedDay = selectedDay,
+                                                            viewMode = viewMode,
+                                                            statusFilter = statusFilter,
+                                                            categoryFilter = categoryFilter,
+                                                            searchQuery = searchQuery,
+                                                            searchAllWeek = searchAllWeek,
+                                                            getDayStats = { w, d -> viewModel.getDayStats(activeBundle, w, d) },
+                                                            isTaskLive = { t -> viewModel.isTaskHappeningNow(activeBundle, t) },
+                                                            onSelectDay = { viewModel.selectDay(it) },
+                                                            onSearchChange = { viewModel.setSearchQuery(it) },
+                                                            onSearchAllWeekChange = { viewModel.setSearchAllWeek(it) },
+                                                            onCategoryFilterChange = { viewModel.setCategoryFilter(it) },
+                                                            onStatusFilterChange = { viewModel.setStatusFilter(it) },
+                                                            onToggleTask = { viewModel.onToggleTaskClicked(it) },
+                                                            onOpenWorkflow = { viewModel.openWorkflowForTask(it) },
+                                                            onOpenFocus = { t ->
+                                                                viewModel.prepareFocusForTask(t.title)
+                                                                showFocusDialog = true
+                                                            },
+                                                            onEditTask = { t ->
+                                                                editingTask = t
+                                                                taskDialogInitialDay = t.day
+                                                                showTaskDialog = true
+                                                            },
+                                                            onDeleteTask = { viewModel.deleteTask(it) },
+                                                            onMoveTask = { t, dir -> viewModel.moveTaskOrder(t, dir) },
+                                                            onQuickAddForDay = { d ->
+                                                                editingTask = null
+                                                                taskDialogInitialDay = d
+                                                                showTaskDialog = true
+                                                            }
+                                                        )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.onGloballyPositioned { coords ->
+                                                            rewardsY = coords.positionInParent().y.roundToInt()
+                                                        }
+                                                    ) {
+                                                        RewardsSection(
+                                                            bundle = activeBundle,
+                                                            weekStats = weekStats,
+                                                            availablePoints = availablePoints,
+                                                            badges = badges,
+                                                            onAddMilestone = {
+                                                                editingMilestone = null
+                                                                showMilestoneDialog = true
+                                                            },
+                                                            onEditMilestone = { m ->
+                                                                editingMilestone = m
+                                                                showMilestoneDialog = true
+                                                            },
+                                                            onAddReward = {
+                                                                editingReward = null
+                                                                showRewardDialog = true
+                                                            },
+                                                            onEditReward = { r ->
+                                                                editingReward = r
+                                                                showRewardDialog = true
+                                                            },
+                                                            onDeleteReward = { r -> viewModel.deleteCustomReward(r.id) },
+                                                            onRedeemReward = { r -> viewModel.redeemReward(r) }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            currentTab == MainTab.SCHEDULE -> {
+                                                ScheduleSection(
+                                                    bundle = activeBundle,
+                                                    selectedWeek = selectedWeek,
+                                                    selectedDay = selectedDay,
+                                                    viewMode = viewMode,
+                                                    statusFilter = statusFilter,
+                                                    categoryFilter = categoryFilter,
+                                                    searchQuery = searchQuery,
+                                                    searchAllWeek = searchAllWeek,
+                                                    getDayStats = { w, d -> viewModel.getDayStats(activeBundle, w, d) },
+                                                    isTaskLive = { t -> viewModel.isTaskHappeningNow(activeBundle, t) },
+                                                    onSelectDay = { viewModel.selectDay(it) },
+                                                    onSearchChange = { viewModel.setSearchQuery(it) },
+                                                    onSearchAllWeekChange = { viewModel.setSearchAllWeek(it) },
+                                                    onCategoryFilterChange = { viewModel.setCategoryFilter(it) },
+                                                    onStatusFilterChange = { viewModel.setStatusFilter(it) },
+                                                    onToggleTask = { viewModel.onToggleTaskClicked(it) },
+                                                    onOpenWorkflow = { viewModel.openWorkflowForTask(it) },
+                                                    onOpenFocus = { t ->
+                                                        viewModel.prepareFocusForTask(t.title)
+                                                        showFocusDialog = true
+                                                    },
+                                                    onEditTask = { t ->
+                                                        editingTask = t
+                                                        taskDialogInitialDay = t.day
+                                                        showTaskDialog = true
+                                                    },
+                                                    onDeleteTask = { viewModel.deleteTask(it) },
+                                                    onMoveTask = { t, dir -> viewModel.moveTaskOrder(t, dir) },
+                                                    onQuickAddForDay = { d ->
+                                                        editingTask = null
+                                                        taskDialogInitialDay = d
+                                                        showTaskDialog = true
+                                                    }
+                                                )
+                                            }
+                                            currentTab == MainTab.PROGRESS -> {
+                                                ProgressSection(
+                                                    bundle = activeBundle,
+                                                    selectedWeek = selectedWeek,
+                                                    selectedDay = selectedDay,
+                                                    chartMode = chartMode,
+                                                    weekStats = weekStats,
+                                                    overallPercent = overallPercent,
+                                                    availablePoints = availablePoints,
+                                                    streakDays = streakDays,
+                                                    makeupCredits = makeupCredits,
+                                                    getWeekStats = { w -> viewModel.getWeekStats(activeBundle, w) },
+                                                    getDayStats = { w, d -> viewModel.getDayStats(activeBundle, w, d) },
+                                                    onChartModeChange = { viewModel.setChartMode(it) },
+                                                    isDesktopWide = false
+                                                )
+                                            }
+                                            currentTab == MainTab.REWARDS -> {
+                                                RewardsSection(
+                                                    bundle = activeBundle,
+                                                    weekStats = weekStats,
+                                                    availablePoints = availablePoints,
+                                                    badges = badges,
+                                                    onAddMilestone = {
+                                                        editingMilestone = null
+                                                        showMilestoneDialog = true
+                                                    },
+                                                    onEditMilestone = { m ->
+                                                        editingMilestone = m
+                                                        showMilestoneDialog = true
+                                                    },
+                                                    onAddReward = {
+                                                        editingReward = null
+                                                        showRewardDialog = true
+                                                    },
+                                                    onEditReward = { r ->
+                                                        editingReward = r
+                                                        showRewardDialog = true
+                                                    },
+                                                    onDeleteReward = { r -> viewModel.deleteCustomReward(r.id) },
+                                                    onRedeemReward = { r -> viewModel.redeemReward(r) }
+                                                )
+                                            }
+                                        }
+
+                                        // Scroll buffer above bottom bar / FAB / MiniFloatingControlBar
+                                        Spacer(Modifier.height(92.dp))
+                                    }
+                                }
+                            }
+
+                            // Mini Floating Focus & Sound Control Bar
+                            MiniFloatingControlBar(
+                                focusState = focusState,
+                                ambientPlaying = ambientPlaying,
+                                onOpenFocus = { showFocusDialog = true },
+                                onToggleFocus = { viewModel.toggleFocusRunning() },
+                                onToggleAmbient = { viewModel.toggleAmbientPlayback() },
+                                onOpenSound = { showSoundDialog = true },
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .navigationBarsPadding()
+                                    .padding(
+                                        start = 14.dp,
+                                        end = if (isMobileLayout) 84.dp else 16.dp,
+                                        bottom = if (isMobileLayout) 78.dp else 16.dp
+                                    )
+                            )
+                        }
+                    }
+                }
+
+                // Dialogs
+                if (showTaskDialog) {
+                    TaskEditorDialog(
+                        editingTask = editingTask,
+                        totalWeeks = activeBundle.totalWeeks,
+                        baseMondayIso = activeBundle.baseMondayIso,
+                        initialWeek = selectedWeek,
+                        initialDay = taskDialogInitialDay,
+                        onDismiss = { showTaskDialog = false },
+                        onSave = { id, title, wk, d, start, end, cat, prio, pts, rep ->
+                            viewModel.saveTask(id, title, wk, d, start, end, cat, prio, pts, rep)
+                        }
+                    )
+                }
+
+                if (showMilestoneDialog) {
+                    MilestoneEditorDialog(
+                        editingMilestone = editingMilestone,
+                        canDelete = activeBundle.milestones.size > 1,
+                        onPickCustomIcon = { uri -> viewModel.savePickedIconForPicker(uri, "milestone") },
+                        onDismiss = { showMilestoneDialog = false },
+                        onSave = { id, pct, em, path, title, desc, tip ->
+                            viewModel.saveMilestone(id, pct, em, path, title, desc, tip)
+                        },
+                        onDelete = { id -> viewModel.deleteMilestone(id) }
+                    )
+                }
+
+                if (showRewardDialog) {
+                    RewardEditorDialog(
+                        editingReward = editingReward,
+                        onPickCustomIcon = { uri -> viewModel.savePickedIconForPicker(uri, "reward") },
+                        onDismiss = { showRewardDialog = false },
+                        onSave = { id, em, path, title, desc, cost ->
+                            viewModel.saveCustomReward(id, em, path, title, desc, cost)
+                        }
+                    )
+                }
+
+                if (showTemplatesDialog) {
+                    TemplatesDialog(
+                        selectedWeek = selectedWeek,
+                        onDismiss = { showTemplatesDialog = false },
+                        onApplyTemplate = { key -> viewModel.applyScheduleTemplate(key) }
+                    )
+                }
+
+                if (showResetWeekDialog) {
+                    ConfirmResetWeekDialog(
+                        selectedWeek = selectedWeek,
+                        onDismiss = { showResetWeekDialog = false },
+                        onConfirm = { viewModel.resetSelectedWeek() }
+                    )
+                }
+
+                pendingMakeupTask?.let { task ->
+                    ConfirmMakeupDialog(
+                        task = task,
+                        baseMondayIso = activeBundle.baseMondayIso,
+                        availableCredits = makeupCredits,
+                        onDismiss = { viewModel.dismissMakeupDialog() },
+                        onConfirm = { viewModel.confirmMakeupTask() }
+                    )
+                }
+
+                if (showFocusDialog) {
+                    FocusTimerDialog(
+                        focusState = focusState,
+                        onDismiss = { showFocusDialog = false },
+                        onSelectPresetMinutes = { viewModel.setFocusPresetMinutes(it) },
+                        onToggleRunning = { viewModel.toggleFocusRunning() },
+                        onReset = { viewModel.resetFocusTimer() },
+                        onToggleBell = { viewModel.toggleFocusBell(it) },
+                        onCompleteNow = { viewModel.completeFocusSession() },
+                        onJumpToSound = {
+                            showFocusDialog = false
+                            showSoundDialog = true
+                        }
+                    )
+                }
+
+                if (showSoundDialog) {
+                    SoundStudioDialog(
+                        ambientPlaying = ambientPlaying,
+                        ambientType = ambientType,
+                        ambientVolume = ambientVolume,
+                        ambientTone = ambientTone,
+                        savedPlaylists = activeBundle.savedPlaylists,
+                        onDismiss = { showSoundDialog = false },
+                        onToggleAmbient = { viewModel.toggleAmbientPlayback() },
+                        onSelectType = { viewModel.setAmbientType(it) },
+                        onVolumeChange = { viewModel.setAmbientVolume(it) },
+                        onToneChange = { viewModel.setAmbientTone(it) },
+                        onSavePlaylist = { name, url -> viewModel.savePlaylist(name, url) },
+                        onDeletePlaylist = { id -> viewModel.deletePlaylist(id) },
+                        onInvalidUrl = {
+                            viewModel.postToast("Link chưa hợp lệ", "Vui lòng nhập link bắt đầu bằng https://...", isError = true)
+                        }
+                    )
+                }
+
+                if (showWrappedDialog) {
+                    WrappedStoryDialog(
+                        initialDemo = wrappedDemoInitial,
+                        getPeriodOptions = { mode -> viewModel.getWrappedPeriodOptions(activeBundle, mode) },
+                        computeStats = { mode, key, demo -> viewModel.computeWrappedStats(activeBundle, mode, key, demo) },
+                        onFireConfetti = { viewModel.postToast("Tổng kết Wrapped ✨", "Cảm ơn bạn đã kiên trì rèn luyện!") },
+                        onDismiss = { showWrappedDialog = false }
+                    )
+                }
+
+                if (showThemeDialog) {
+                    ThemeCustomizationDialog(
+                        activeEmail = activeEmail,
+                        themeSettings = activeBundle.theme,
+                        onSelectPreset = { viewModel.selectThemePreset(it) },
+                        onPickWallpaper = { uri -> viewModel.applyPickedWallpaper(uri) },
+                        onPickAppIcon = { uri -> viewModel.applyPickedAppIcon(uri) },
+                        onUpdateTheme = { transform -> viewModel.updateThemeSettings(transform) },
+                        onResetTheme = { viewModel.resetThemeToDefault() },
+                        onDismiss = { showThemeDialog = false }
+                    )
+                }
+
+                pendingWallpaperPrompt?.let { pending ->
+                    OptimizeWallpaperDialog(
+                        pending = pending,
+                        onKeepOriginal = { viewModel.resolveWallpaperPrompt(optimize = false) },
+                        onOptimizeAndSave = { viewModel.resolveWallpaperPrompt(optimize = true) },
+                        onDismiss = { viewModel.dismissWallpaperPrompt() }
+                    )
+                }
+
+                if (showToolsDialog) {
+                    ToolsBackupDialog(
+                        selectedWeek = selectedWeek,
+                        onExportIcsText = { viewModel.buildIcsText() },
+                        onExportJsonText = { viewModel.buildJsonBackupText() },
+                        onImportJsonText = { text -> viewModel.importJsonBackup(text) },
+                        onShowMessage = { title, msg, isErr -> viewModel.postToast(title, msg, isError = isErr) },
+                        onDismiss = { showToolsDialog = false }
+                    )
+                }
+
+                if (showAccountDialog) {
+                    AccountProfileDialog(
+                        bundle = activeBundle,
+                        activeEmail = activeEmail,
+                        savedEmails = savedEmails,
+                        onSwitchAccount = { email, carry, pass -> viewModel.requestSwitchAccount(email, carry, pass) },
+                        onLogoutToGuest = { viewModel.logoutToGuest() },
+                        onRemoveAccount = { email -> viewModel.removeSavedAccount(email) },
+                        onEnableSecurity = { secret, lock -> viewModel.enableProfileSecurity(secret, lock) },
+                        onUpdateLockOnLoad = { lock -> viewModel.updateLockOnLoad(lock) },
+                        onVerifyCurrentSecret = { secret -> viewModel.verifyCurrentSecret(secret) },
+                        onDisableSecurity = { viewModel.disableProfileSecurity() },
+                        onBuildSyncPackage = { pin -> viewModel.buildTgbSyncText(pin) },
+                        onImportSyncPackage = { raw, pin -> viewModel.importTgbSyncText(raw, pin) },
+                        onShowMessage = { title, msg, isErr -> viewModel.postToast(title, msg, isError = isErr) },
+                        onDismiss = { showAccountDialog = false }
+                    )
+                }
+
+                if (showShortcutsDialog) {
+                    ShortcutsDialog(
+                        enabled = shortcutsEnabled,
+                        bindings = shortcutBindings,
+                        onToggleEnabled = { viewModel.setShortcutsEnabled(it) },
+                        onUpdateBinding = { actionKey, key -> viewModel.updateShortcutBinding(actionKey, key) },
+                        onResetShortcuts = { viewModel.resetShortcuts() },
+                        onDismiss = { showShortcutsDialog = false }
+                    )
+                }
+
+                startupLockEmail?.let { lockedEmail ->
+                    SecurityPinDialog(
+                        title = "Mở khóa hồ sơ",
+                        subtitle = lockedEmail,
+                        allowCancel = true,
+                        cancelLabel = "Dùng Chế độ Khách",
+                        onDismiss = { viewModel.fallbackStartupToGuest() },
+                        onSubmit = { pin -> viewModel.unlockStartupProfile(pin) }
+                    )
+                }
+
+                pendingAccountSwitch?.let { pending ->
+                    SecurityPinDialog(
+                        title = "Hồ sơ đang được bảo vệ",
+                        subtitle = pending.email,
+                        allowCancel = true,
+                        cancelLabel = "Hủy",
+                        onDismiss = { viewModel.dismissPendingAccountSwitch() },
+                        onSubmit = { pin -> viewModel.verifyPendingAccountSwitch(pin) }
+                    )
+                }
+            }
+
+            ToastBanner(
+                toast = toast,
+                onDismiss = { viewModel.dismissToast() },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 8.dp)
+                    .widthIn(max = 520.dp)
+            )
+
+            ConfettiOverlay(triggerCount = confettiTrigger)
+        }
+    }
+}
+
+private fun keyToShortcutString(key: Key): String? = when (key) {
+    Key.Spacebar -> " "
+    Key.Slash -> "/"
+    Key.A -> "a"; Key.B -> "b"; Key.C -> "c"; Key.D -> "d"; Key.E -> "e"
+    Key.F -> "f"; Key.G -> "g"; Key.H -> "h"; Key.I -> "i"; Key.J -> "j"
+    Key.K -> "k"; Key.L -> "l"; Key.M -> "m"; Key.N -> "n"; Key.O -> "o"
+    Key.P -> "p"; Key.Q -> "q"; Key.R -> "r"; Key.S -> "s"; Key.T -> "t"
+    Key.U -> "u"; Key.V -> "v"; Key.W -> "w"; Key.X -> "x"; Key.Y -> "y"
+    Key.Z -> "z"
+    Key.Zero -> "0"; Key.One -> "1"; Key.Two -> "2"; Key.Three -> "3"; Key.Four -> "4"
+    Key.Five -> "5"; Key.Six -> "6"; Key.Seven -> "7"; Key.Eight -> "8"; Key.Nine -> "9"
+    else -> null
+}
+
+@Composable
+private fun TopAppHeader(
+    activeEmail: String,
+    clockText: String,
+    themeSettings: ThemeSettings,
+    activeLayoutMode: AppLayoutMode,
+    isCompactWidth: Boolean,
+    onOpenDrawer: () -> Unit,
+    onOpenTheme: () -> Unit,
+    onSelectLayoutMode: (AppLayoutMode) -> Unit,
+    onOpenAccount: () -> Unit,
+    onQuickAddTask: () -> Unit
+) {
+    val tokens = LocalAppThemeTokens.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = if (isCompactWidth) 10.dp else 16.dp, vertical = 6.dp)
+    ) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = 10.dp
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    onClick = onOpenDrawer,
+                    shape = RoundedCornerShape(12.dp),
+                    color = tokens.glassSubSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(40.dp)
+                        .testTag("open_drawer_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Default.Menu,
+                            contentDescription = "Mở bảng công cụ",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF4F46E5), Color(0xFF7C3AED))
+                            )
+                        )
+                        .clickable(onClick = onOpenTheme)
+                        .testTag("header_icon_button")
+                ) {
+                    val useBundledIcon = themeSettings.useBundledAppIcon && themeSettings.appIconImagePath.isBlank()
+                    EmojiOrImageIcon(
+                        emoji = themeSettings.appIconEmoji,
+                        customImagePath = themeSettings.appIconImagePath,
+                        bundledDrawableRes = if (useBundledIcon) R.drawable.launcher_icon_art else null,
+                        modifier = if (useBundledIcon || themeSettings.appIconImagePath.isNotBlank()) Modifier.fillMaxSize() else Modifier.size(34.dp),
+                        fontSizeSp = 20
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Baymaxie Tracking",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!isCompactWidth) {
+                            Surface(
+                                shape = CircleShape,
+                                color = EmeraldSuccess.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.3f))
+                            ) {
+                                Text(
+                                    text = "● Đã lưu",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (tokens.isDark) EmeraldSuccess else Color(0xFF047857),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = clockText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Dual PC / ĐT segmented switch matching #btnViewDesktop / #btnViewMobile
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                ) {
+                    Row(modifier = Modifier.padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        LayoutModeChip(
+                            label = "PC",
+                            selected = activeLayoutMode == AppLayoutMode.DESKTOP,
+                            onClick = { onSelectLayoutMode(AppLayoutMode.DESKTOP) },
+                            modifier = Modifier.testTag("btn_view_desktop")
+                        )
+                        LayoutModeChip(
+                            label = "ĐT",
+                            selected = activeLayoutMode == AppLayoutMode.MOBILE,
+                            onClick = { onSelectLayoutMode(AppLayoutMode.MOBILE) },
+                            modifier = Modifier.testTag("btn_view_mobile")
+                        )
+                    }
+                }
+
+                // Account Button matching #btnAccount
+                Surface(
+                    onClick = onOpenAccount,
+                    shape = RoundedCornerShape(12.dp),
+                    color = tokens.accentSoftBg,
+                    border = BorderStroke(1.dp, tokens.accentPrimary.copy(alpha = 0.28f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("account_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = if (isCompactWidth) 8.dp else 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.AccountCircle,
+                            contentDescription = "Tài khoản",
+                            tint = tokens.accentText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        if (!isCompactWidth || activeEmail.isNotBlank()) {
+                            Text(
+                                text = activeEmail.ifBlank { "Tài khoản" },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.accentText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = if (isCompactWidth) 64.dp else 108.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (activeLayoutMode == AppLayoutMode.DESKTOP) {
+                    Surface(
+                        onClick = onQuickAddTask,
+                        shape = RoundedCornerShape(12.dp),
+                        color = tokens.accentPrimary,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("header_add_task_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = if (isCompactWidth) "Thêm" else "Thêm công việc",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LayoutModeChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalAppThemeTokens.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+        shadowElevation = if (selected) 1.dp else 0.dp,
+        modifier = modifier.minimumInteractiveComponentSize()
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun MobileBottomNavBar(
+    currentTab: MainTab,
+    ambientPlaying: Boolean,
+    focusRunning: Boolean,
+    onSelectTab: (MainTab) -> Unit,
+    onOpenFocus: () -> Unit,
+    onOpenSound: () -> Unit
+) {
+    val tokens = LocalAppThemeTokens.current
+    Surface(
+        color = tokens.glassSurface.copy(alpha = 0.96f),
+        shadowElevation = 8.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MobileNavItem(
+                icon = Icons.Default.CalendarMonth,
+                label = "Lịch trình",
+                selected = currentTab == MainTab.SCHEDULE || currentTab == MainTab.WORKFLOW,
+                activeColor = tokens.accentText,
+                activeBg = tokens.accentSoftBg,
+                onClick = { onSelectTab(MainTab.SCHEDULE) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_schedule")
+            )
+            MobileNavItem(
+                icon = Icons.Default.BarChart,
+                label = "Tiến độ",
+                selected = currentTab == MainTab.PROGRESS,
+                activeColor = tokens.accentText,
+                activeBg = tokens.accentSoftBg,
+                onClick = { onSelectTab(MainTab.PROGRESS) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_progress")
+            )
+            MobileNavItem(
+                icon = Icons.Default.CardGiftcard,
+                label = "Thưởng",
+                selected = currentTab == MainTab.REWARDS,
+                activeColor = tokens.accentText,
+                activeBg = tokens.accentSoftBg,
+                onClick = { onSelectTab(MainTab.REWARDS) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_rewards")
+            )
+            MobileNavItem(
+                icon = Icons.Default.Timer,
+                label = "Tập trung",
+                selected = focusRunning,
+                activeColor = RoseAlert,
+                activeBg = RoseAlert.copy(alpha = 0.12f),
+                onClick = onOpenFocus,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_focus")
+            )
+            MobileNavItem(
+                icon = Icons.Default.Headphones,
+                label = "Nhạc nền",
+                selected = ambientPlaying,
+                activeColor = VioletBonus,
+                activeBg = VioletBonus.copy(alpha = 0.12f),
+                onClick = onOpenSound,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("nav_sound")
+            )
+        }
+    }
+}
+
+@Composable
+private fun MobileNavItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    activeColor: Color,
+    activeBg: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) activeBg else Color.Transparent,
+        modifier = modifier.minimumInteractiveComponentSize()
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(19.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun LeftToolDrawer(
+    themeSettings: ThemeSettings,
+    currentTab: MainTab,
+    activeLayoutMode: AppLayoutMode,
+    ambientPlaying: Boolean,
+    onClose: () -> Unit,
+    onSetLayoutMode: (AppLayoutMode) -> Unit,
+    onNavigateTab: (MainTab) -> Unit,
+    onOpenFocus: () -> Unit,
+    onOpenSound: () -> Unit,
+    onOpenWrapped: () -> Unit,
+    onOpenTheme: () -> Unit,
+    onOpenTools: () -> Unit,
+    onOpenShortcuts: () -> Unit,
+    onOpenResetWeek: () -> Unit
+) {
+    val tokens = LocalAppThemeTokens.current
+    ModalDrawerSheet(
+        drawerContainerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.width(304.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 14.dp)
+        ) {
+            // Drawer Header matching #leftToolDrawer header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF7C3AED))))
+                ) {
+                    Text("⚡", fontSize = 18.sp)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Thanh Công Cụ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        text = "Vuốt trái để đóng",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.testTag("close_drawer_button")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Đóng thanh công cụ")
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Switcher box: CHẾ ĐỘ GIAO DIỆN
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "CHẾ ĐỘ GIAO DIỆN",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            onClick = { onSetLayoutMode(AppLayoutMode.DESKTOP) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (activeLayoutMode == AppLayoutMode.DESKTOP) tokens.accentPrimary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (activeLayoutMode == AppLayoutMode.DESKTOP) tokens.accentPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("drawer_view_desktop")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Tv,
+                                    contentDescription = null,
+                                    tint = if (activeLayoutMode == AppLayoutMode.DESKTOP) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "Giao diện PC",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (activeLayoutMode == AppLayoutMode.DESKTOP) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = { onSetLayoutMode(AppLayoutMode.MOBILE) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (activeLayoutMode == AppLayoutMode.MOBILE) tokens.accentPrimary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (activeLayoutMode == AppLayoutMode.MOBILE) tokens.accentPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("drawer_view_mobile")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Smartphone,
+                                    contentDescription = null,
+                                    tint = if (activeLayoutMode == AppLayoutMode.MOBILE) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "Giao diện ĐT",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (activeLayoutMode == AppLayoutMode.MOBILE) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+            Spacer(Modifier.height(10.dp))
+
+            DrawerSectionLabel("KHÔNG GIAN CHÍNH")
+            DrawerNavItem(
+                icon = Icons.Default.CalendarMonth,
+                label = "Lịch trình tuần",
+                selected = currentTab == MainTab.SCHEDULE,
+                tint = tokens.accentText,
+                modifier = Modifier.testTag("drawer_nav_schedule")
+            ) { onNavigateTab(MainTab.SCHEDULE) }
+
+            DrawerNavItem(
+                icon = Icons.Default.BarChart,
+                label = "Tiến độ & Biểu đồ",
+                selected = currentTab == MainTab.PROGRESS,
+                tint = tokens.accentText,
+                modifier = Modifier.testTag("drawer_nav_progress")
+            ) { onNavigateTab(MainTab.PROGRESS) }
+
+            DrawerNavItem(
+                icon = Icons.Default.CardGiftcard,
+                label = "Phần thưởng & Cột mốc",
+                selected = currentTab == MainTab.REWARDS,
+                tint = AmberReward,
+                modifier = Modifier.testTag("drawer_nav_rewards")
+            ) { onNavigateTab(MainTab.REWARDS) }
+
+            DrawerNavItem(
+                icon = Icons.AutoMirrored.Filled.ListAlt,
+                label = "Quy trình công việc",
+                selected = currentTab == MainTab.WORKFLOW,
+                tint = Color(0xFF06B6D4),
+                modifier = Modifier.testTag("drawer_nav_workflow")
+            ) { onNavigateTab(MainTab.WORKFLOW) }
+
+            Spacer(Modifier.height(10.dp))
+            DrawerSectionLabel("TIỆN ÍCH & THƯ GIÃN")
+
+            DrawerNavItem(
+                icon = Icons.Default.Timer,
+                label = "Chế độ Tập trung",
+                selected = false,
+                tint = RoseAlert
+            ) { onOpenFocus() }
+
+            Surface(
+                onClick = onOpenSound,
+                shape = RoundedCornerShape(12.dp),
+                color = Color.Transparent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Icon(Icons.Default.Headphones, contentDescription = null, tint = VioletBonus, modifier = Modifier.size(19.dp))
+                    Text(
+                        text = "Nhạc & Âm thanh",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (ambientPlaying) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(EmeraldSuccess)
+                        )
+                    }
+                }
+            }
+
+            DrawerNavItem(
+                icon = Icons.Default.AutoAwesome,
+                label = "Lịch sử Wrapped",
+                selected = false,
+                tint = AmberReward
+            ) { onOpenWrapped() }
+
+            Spacer(Modifier.height(10.dp))
+            DrawerSectionLabel("TÙY CHỈNH & HỆ THỐNG")
+
+            DrawerNavItem(
+                icon = Icons.Default.Palette,
+                label = "Giao diện",
+                selected = false,
+                tint = tokens.accentText
+            ) { onOpenTheme() }
+
+            Surface(
+                onClick = onOpenTheme,
+                shape = RoundedCornerShape(12.dp),
+                color = Color.Transparent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    EmojiOrImageIcon(
+                        emoji = themeSettings.appIconEmoji,
+                        customImagePath = themeSettings.appIconImagePath,
+                        bundledDrawableRes = if (themeSettings.useBundledAppIcon) R.drawable.launcher_icon_art else null,
+                        modifier = Modifier.size(20.dp),
+                        fontSizeSp = 15
+                    )
+                    Text(
+                        text = "Đổi biểu tượng app",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            DrawerNavItem(
+                icon = Icons.Default.Download,
+                label = "Lịch & Sao lưu",
+                selected = false,
+                tint = EmeraldSuccess
+            ) { onOpenTools() }
+
+            DrawerNavItem(
+                icon = Icons.Default.Keyboard,
+                label = "Tùy chỉnh phím tắt",
+                selected = false,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("drawer_shortcuts_button")
+            ) { onOpenShortcuts() }
+
+            DrawerNavItem(
+                icon = Icons.Default.Refresh,
+                label = "Đặt lại tuần này",
+                selected = false,
+                tint = RoseAlert
+            ) { onOpenResetWeek() }
+        }
+    }
+}
+
+@Composable
+private fun DrawerSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        fontSize = 10.5.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+    )
+}
+
+@Composable
+private fun DrawerNavItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val tokens = LocalAppThemeTokens.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) tokens.accentSoftBg else Color.Transparent,
+        modifier = modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) tokens.accentText else tint,
+                modifier = Modifier.size(19.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) tokens.accentText else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
