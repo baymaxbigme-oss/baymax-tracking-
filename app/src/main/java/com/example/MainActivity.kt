@@ -1,13 +1,19 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -57,6 +63,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Smartphone
@@ -77,6 +85,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -107,6 +116,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.AppLayoutMode
@@ -116,6 +128,7 @@ import com.example.model.Milestone
 import com.example.model.ScheduleTask
 import com.example.model.ScheduleViewMode
 import com.example.model.ThemeSettings
+import com.example.notifications.NotificationHelper
 import com.example.ui.components.AppWallpaperBackdrop
 import com.example.ui.components.ConfettiOverlay
 import com.example.ui.components.EmojiOrImageIcon
@@ -127,6 +140,7 @@ import com.example.ui.modals.ConfirmResetWeekDialog
 import com.example.ui.modals.FocusTimerDialog
 import com.example.ui.modals.MilestoneEditorDialog
 import com.example.ui.modals.MiniFloatingControlBar
+import com.example.ui.modals.NotificationSettingsDialog
 import com.example.ui.modals.OptimizeWallpaperDialog
 import com.example.ui.modals.RewardEditorDialog
 import com.example.ui.modals.SecurityPinDialog
@@ -200,7 +214,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val bundle by viewModel.currentBundle.collectAsStateWithLifecycle()
+    val themeSettings by viewModel.effectiveThemeSettings.collectAsStateWithLifecycle()
+    val profileMetrics by viewModel.profileMetrics.collectAsStateWithLifecycle()
+    val nowHHMM by viewModel.nowHHMM.collectAsStateWithLifecycle()
     val activeEmail by viewModel.activeEmail.collectAsStateWithLifecycle()
     val savedEmails by viewModel.savedEmails.collectAsStateWithLifecycle()
     val selectedWeek by viewModel.selectedWeek.collectAsStateWithLifecycle()
@@ -231,6 +250,43 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
     val shortcutsEnabled by viewModel.shortcutsEnabled.collectAsStateWithLifecycle()
     val shortcutBindings by viewModel.shortcutBindings.collectAsStateWithLifecycle()
     val pendingWallpaperPrompt by viewModel.pendingWallpaperPrompt.collectAsStateWithLifecycle()
+    val notificationSettings by viewModel.notificationSettings.collectAsStateWithLifecycle()
+    val hasPromptedNotif by viewModel.hasPromptedNotificationPermission.collectAsStateWithLifecycle()
+
+    var hasNotificationPermission by remember {
+        mutableStateOf(NotificationHelper.hasNotificationPermission(context))
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted || NotificationHelper.hasNotificationPermission(context)
+        viewModel.markNotificationPermissionPrompted()
+        if (granted) {
+            viewModel.rescheduleNotificationsNow()
+            viewModel.postToast("Yattaaa! Thành công rồi!", "Từ giờ tớ sẽ nhắc cậu đúng giờ và giữ Streak kể cả khi thoát app nha~")
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val grantedNow = NotificationHelper.hasNotificationPermission(context)
+                if (grantedNow != hasNotificationPermission) {
+                    hasNotificationPermission = grantedNow
+                    if (grantedNow) viewModel.rescheduleNotificationsNow()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(hasPromptedNotif) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasPromptedNotif && !hasNotificationPermission) {
+            viewModel.markNotificationPermissionPrompted()
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     // Dialog states
     var showTaskDialog by remember { mutableStateOf(false) }
@@ -253,6 +309,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
     var showToolsDialog by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
+    var showNotificationsDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(autoShowWrappedMonth) {
         if (autoShowWrappedMonth) {
@@ -262,7 +319,6 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
         }
     }
 
-    val themeSettings = bundle?.theme ?: ThemeSettings()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val mainScrollState = rememberScrollState()
@@ -283,6 +339,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
         showToolsDialog ||
         showAccountDialog ||
         showShortcutsDialog ||
+        showNotificationsDialog ||
         pendingMakeupTask != null ||
         pendingWallpaperPrompt != null ||
         startupLockEmail != null ||
@@ -291,6 +348,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
     fun closeTopOverlay(): Boolean {
         return when {
             pendingWallpaperPrompt != null -> { viewModel.dismissWallpaperPrompt(); true }
+            showNotificationsDialog -> { showNotificationsDialog = false; true }
             showShortcutsDialog -> { showShortcutsDialog = false; true }
             showTaskDialog -> { showTaskDialog = false; true }
             showMilestoneDialog -> { showMilestoneDialog = false; true }
@@ -390,19 +448,37 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
 
             if (bundle == null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator()
+                        Text(
+                            text = "Chờ tớ một chút ne~",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                    }
                 }
             } else {
                 val activeBundle = bundle!!
                 val tokens = LocalAppThemeTokens.current
-                val weekStats = remember(activeBundle, selectedWeek) {
-                    viewModel.getWeekStats(activeBundle, selectedWeek)
+                val weekStats = remember(profileMetrics, selectedWeek) { profileMetrics.weekStats(selectedWeek) }
+                val overallPercent = profileMetrics.overallPercent
+                val availablePoints = profileMetrics.availablePoints
+                val streakDays = profileMetrics.streakDays
+                val makeupCredits = profileMetrics.makeupCredits
+                val badges = profileMetrics.badges
+                val getWeekStatsCallback: (Int) -> com.example.viewmodel.WeekStats = remember(profileMetrics) {
+                    { w -> profileMetrics.weekStats(w) }
                 }
-                val overallPercent = remember(activeBundle) { viewModel.getOverallPercent(activeBundle) }
-                val availablePoints = remember(activeBundle) { viewModel.getAvailablePoints(activeBundle) }
-                val streakDays = remember(activeBundle) { viewModel.getStreakDays(activeBundle) }
-                val makeupCredits = remember(activeBundle) { viewModel.getAvailableMakeupCredits(activeBundle) }
-                val badges = remember(activeBundle) { viewModel.getBadges(activeBundle) }
+                val getDayStatsCallback: (Int, Int) -> com.example.viewmodel.DayStats = remember(profileMetrics) {
+                    { w, d -> profileMetrics.dayStats(w, d) }
+                }
+                val isTaskLiveCallback: (ScheduleTask) -> Boolean = remember(activeBundle, nowHHMM) {
+                    { t -> viewModel.isTaskHappeningNow(activeBundle, t, nowHHMM) }
+                }
 
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val activeLayoutMode = savedLayoutMode ?: if (maxWidth < 840.dp) AppLayoutMode.MOBILE else AppLayoutMode.DESKTOP
@@ -459,6 +535,10 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                     showThemeDialog = true
                                     scope.launch { drawerState.close() }
                                 },
+                                onOpenNotifications = {
+                                    showNotificationsDialog = true
+                                    scope.launch { drawerState.close() }
+                                },
                                 onOpenTools = {
                                     showToolsDialog = true
                                     scope.launch { drawerState.close() }
@@ -485,8 +565,10 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                         themeSettings = themeSettings,
                                         activeLayoutMode = activeLayoutMode,
                                         isCompactWidth = isCompactWidth,
+                                        notificationsActive = hasNotificationPermission && notificationSettings.notificationsEnabled,
                                         onOpenDrawer = { scope.launch { drawerState.open() } },
                                         onOpenTheme = { showThemeDialog = true },
+                                        onOpenNotifications = { showNotificationsDialog = true },
                                         onSelectLayoutMode = { viewModel.setLayoutMode(it) },
                                         onOpenAccount = { showAccountDialog = true },
                                         onQuickAddTask = {
@@ -548,7 +630,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                                 bundle = activeBundle,
                                                 selectedWeek = selectedWeek,
                                                 viewMode = viewMode,
-                                                getWeekStats = { w -> viewModel.getWeekStats(activeBundle, w) },
+                                                getWeekStats = getWeekStatsCallback,
                                                 onSelectWeek = { viewModel.selectWeek(it) },
                                                 onAddWeek = { viewModel.addWeek() },
                                                 onDuplicateWeek = { viewModel.duplicateCurrentWeek() },
@@ -608,8 +690,8 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                                         availablePoints = availablePoints,
                                                         streakDays = streakDays,
                                                         makeupCredits = makeupCredits,
-                                                        getWeekStats = { w -> viewModel.getWeekStats(activeBundle, w) },
-                                                        getDayStats = { w, d -> viewModel.getDayStats(activeBundle, w, d) },
+                                                        getWeekStats = getWeekStatsCallback,
+                                                        getDayStats = getDayStatsCallback,
                                                         onChartModeChange = { viewModel.setChartMode(it) },
                                                         isDesktopWide = isDesktopWide
                                                     )
@@ -637,8 +719,8 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                                                 categoryFilter = categoryFilter,
                                                                 searchQuery = searchQuery,
                                                                 searchAllWeek = searchAllWeek,
-                                                                getDayStats = { w, d -> viewModel.getDayStats(activeBundle, w, d) },
-                                                                isTaskLive = { t -> viewModel.isTaskHappeningNow(activeBundle, t) },
+                                                                getDayStats = getDayStatsCallback,
+                                                                isTaskLive = isTaskLiveCallback,
                                                                 onSelectDay = { viewModel.selectDay(it) },
                                                                 onSearchChange = { viewModel.setSearchQuery(it) },
                                                                 onSearchAllWeekChange = { viewModel.setSearchAllWeek(it) },
@@ -712,8 +794,8 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                                             categoryFilter = categoryFilter,
                                                             searchQuery = searchQuery,
                                                             searchAllWeek = searchAllWeek,
-                                                            getDayStats = { w, d -> viewModel.getDayStats(activeBundle, w, d) },
-                                                            isTaskLive = { t -> viewModel.isTaskHappeningNow(activeBundle, t) },
+                                                            getDayStats = getDayStatsCallback,
+                                                            isTaskLive = isTaskLiveCallback,
                                                             onSelectDay = { viewModel.selectDay(it) },
                                                             onSearchChange = { viewModel.setSearchQuery(it) },
                                                             onSearchAllWeekChange = { viewModel.setSearchAllWeek(it) },
@@ -781,8 +863,8 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                                     categoryFilter = categoryFilter,
                                                     searchQuery = searchQuery,
                                                     searchAllWeek = searchAllWeek,
-                                                    getDayStats = { w, d -> viewModel.getDayStats(activeBundle, w, d) },
-                                                    isTaskLive = { t -> viewModel.isTaskHappeningNow(activeBundle, t) },
+                                                    getDayStats = getDayStatsCallback,
+                                                    isTaskLive = isTaskLiveCallback,
                                                     onSelectDay = { viewModel.selectDay(it) },
                                                     onSearchChange = { viewModel.setSearchQuery(it) },
                                                     onSearchAllWeekChange = { viewModel.setSearchAllWeek(it) },
@@ -819,8 +901,8 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                                     availablePoints = availablePoints,
                                                     streakDays = streakDays,
                                                     makeupCredits = makeupCredits,
-                                                    getWeekStats = { w -> viewModel.getWeekStats(activeBundle, w) },
-                                                    getDayStats = { w, d -> viewModel.getDayStats(activeBundle, w, d) },
+                                                    getWeekStats = getWeekStatsCallback,
+                                                    getDayStats = getDayStatsCallback,
                                                     onChartModeChange = { viewModel.setChartMode(it) },
                                                     isDesktopWide = false
                                                 )
@@ -979,7 +1061,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                         onSavePlaylist = { name, url -> viewModel.savePlaylist(name, url) },
                         onDeletePlaylist = { id -> viewModel.deletePlaylist(id) },
                         onInvalidUrl = {
-                            viewModel.postToast("Link chưa hợp lệ", "Vui lòng nhập link bắt đầu bằng https://...", isError = true)
+                            viewModel.postToast("Ehhh?! Hình như có gì đó sai sai...", "Link chưa hợp lệ rồi, nhớ bắt đầu bằng https://... nha~", isError = true)
                         }
                     )
                 }
@@ -989,7 +1071,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                         initialDemo = wrappedDemoInitial,
                         getPeriodOptions = { mode -> viewModel.getWrappedPeriodOptions(activeBundle, mode) },
                         computeStats = { mode, key, demo -> viewModel.computeWrappedStats(activeBundle, mode, key, demo) },
-                        onFireConfetti = { viewModel.postToast("Tổng kết Wrapped ✨", "Cảm ơn bạn đã kiên trì rèn luyện!") },
+                        onFireConfetti = { viewModel.postToast("Ehehe~ Tớ tự hào về cậu đó! 💗", "Một ngày bình thường nhưng vẫn có những điều tuyệt vời đang chờ đón!", isReward = true) },
                         onDismiss = { showWrappedDialog = false }
                     )
                 }
@@ -997,13 +1079,52 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                 if (showThemeDialog) {
                     ThemeCustomizationDialog(
                         activeEmail = activeEmail,
-                        themeSettings = activeBundle.theme,
+                        themeSettings = themeSettings,
                         onSelectPreset = { viewModel.selectThemePreset(it) },
                         onPickWallpaper = { uri -> viewModel.applyPickedWallpaper(uri) },
                         onPickAppIcon = { uri -> viewModel.applyPickedAppIcon(uri) },
-                        onUpdateTheme = { transform -> viewModel.updateThemeSettings(transform) },
+                        onPreviewTheme = { transform -> viewModel.previewThemeSettings(transform) },
+                        onUpdateTheme = { transform -> viewModel.commitThemeSettings(transform) },
                         onResetTheme = { viewModel.resetThemeToDefault() },
                         onDismiss = { showThemeDialog = false }
+                    )
+                }
+
+                if (showNotificationsDialog) {
+                    val scheduledCount = remember(activeBundle, notificationSettings.taskLeadMinutes) {
+                        viewModel.getScheduledNotificationCount()
+                    }
+                    NotificationSettingsDialog(
+                        settings = notificationSettings,
+                        hasPermission = hasNotificationPermission,
+                        scheduledTaskCount = scheduledCount,
+                        onRequestPermission = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
+                        onOpenSystemSettings = {
+                            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                            runCatching { context.startActivity(intent) }.onFailure {
+                                val fallback = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null)
+                                ).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+                                runCatching { context.startActivity(fallback) }
+                            }
+                        },
+                        onUpdateSettings = { transform -> viewModel.updateNotificationSettings(transform) },
+                        onSendTestNotification = {
+                            if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                viewModel.sendTestNotificationNow()
+                            }
+                        },
+                        onDismiss = { showNotificationsDialog = false }
                     )
                 }
 
@@ -1116,8 +1237,10 @@ private fun TopAppHeader(
     themeSettings: ThemeSettings,
     activeLayoutMode: AppLayoutMode,
     isCompactWidth: Boolean,
+    notificationsActive: Boolean,
     onOpenDrawer: () -> Unit,
     onOpenTheme: () -> Unit,
+    onOpenNotifications: () -> Unit,
     onSelectLayoutMode: (AppLayoutMode) -> Unit,
     onOpenAccount: () -> Unit,
     onQuickAddTask: () -> Unit
@@ -1136,7 +1259,7 @@ private fun TopAppHeader(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     onClick = onOpenDrawer,
@@ -1162,8 +1285,8 @@ private fun TopAppHeader(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(13.dp))
                         .background(
                             Brush.linearGradient(
                                 listOf(Color(0xFF4F46E5), Color(0xFF7C3AED))
@@ -1177,8 +1300,8 @@ private fun TopAppHeader(
                         emoji = themeSettings.appIconEmoji,
                         customImagePath = themeSettings.appIconImagePath,
                         bundledDrawableRes = if (useBundledIcon) R.drawable.launcher_icon_art else null,
-                        modifier = if (useBundledIcon || themeSettings.appIconImagePath.isNotBlank()) Modifier.fillMaxSize() else Modifier.size(34.dp),
-                        fontSizeSp = 20
+                        modifier = if (useBundledIcon || themeSettings.appIconImagePath.isNotBlank()) Modifier.fillMaxSize() else Modifier.size(32.dp),
+                        fontSizeSp = 19
                     )
                 }
 
@@ -1212,6 +1335,30 @@ private fun TopAppHeader(
                         }
                     }
                     HeaderClockText(clockFlow = clockFlow)
+                }
+
+                // Notification & Streak Reminder Shortcut
+                Surface(
+                    onClick = onOpenNotifications,
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (notificationsActive) tokens.accentSoftBg else RoseAlert.copy(alpha = 0.12f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (notificationsActive) tokens.accentPrimary.copy(alpha = 0.25f) else RoseAlert.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(36.dp)
+                        .testTag("header_notifications_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (notificationsActive) Icons.Default.Notifications else Icons.Default.NotificationsOff,
+                            contentDescription = "Cài đặt thông báo & Streak",
+                            tint = if (notificationsActive) tokens.accentText else tokens.dangerText,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
                 }
 
                 // Dual PC / Mobile icon-only segmented switch matching #btnViewDesktop / #btnViewMobile
@@ -1514,6 +1661,7 @@ private fun LeftToolDrawer(
     onOpenSound: () -> Unit,
     onOpenWrapped: () -> Unit,
     onOpenTheme: () -> Unit,
+    onOpenNotifications: () -> Unit,
     onOpenTools: () -> Unit,
     onOpenShortcuts: () -> Unit,
     onOpenResetWeek: () -> Unit
@@ -1725,6 +1873,14 @@ private fun LeftToolDrawer(
 
             Spacer(Modifier.height(10.dp))
             DrawerSectionLabel("TÙY CHỈNH & HỆ THỐNG")
+
+            DrawerNavItem(
+                icon = Icons.Default.Notifications,
+                label = "Nhắc nhở & Streak",
+                selected = false,
+                tint = tokens.warningText,
+                modifier = Modifier.testTag("drawer_notifications_button")
+            ) { onOpenNotifications() }
 
             DrawerNavItem(
                 icon = Icons.Default.Palette,

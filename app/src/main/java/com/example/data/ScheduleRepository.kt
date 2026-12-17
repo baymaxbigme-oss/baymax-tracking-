@@ -11,8 +11,11 @@ import com.example.model.TaskPriority
 import com.example.model.TaskStep
 import com.example.model.ThemeSettings
 import com.example.util.DateUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import org.json.JSONArray
 
 class ScheduleRepository(
@@ -166,7 +169,7 @@ class ScheduleRepository(
                     SavedPlaylist(id = p.id, name = p.name, url = p.url)
                 }
             )
-        }
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
     }
 
     suspend fun getProfileSecurityOnce(email: String): ProfileSecurity? {

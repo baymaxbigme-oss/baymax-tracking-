@@ -246,10 +246,10 @@ fun WorkflowSection(
                 ) {
                     Text("📋", fontSize = 34.sp)
                     Spacer(Modifier.height(8.dp))
-                    Text("Chưa chọn công việc nào", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("Ara ara~ Chưa có gì ở đây cả!", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Bạn cần chọn một công việc ở danh sách phía trên thì mới có thể tạo các bước quy trình và theo dõi tiến độ cho công việc đó.",
+                        text = "Chọn một công việc ở danh sách phía trên để tớ cùng cậu theo dõi các bước quy trình nhé~",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center

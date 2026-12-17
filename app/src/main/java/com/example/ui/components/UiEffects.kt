@@ -351,9 +351,9 @@ fun ToastBanner(toast: ToastMessage?, onDismiss: () -> Unit, modifier: Modifier 
                 ) {
                     Text(
                         text = when {
-                            toast.isReward -> "🎉"
-                            toast.isError -> "⚠️"
-                            else -> "✅"
+                            toast.isReward -> "💗"
+                            toast.isError -> "🥺"
+                            else -> "🌸"
                         },
                         fontSize = 18.sp
                     )

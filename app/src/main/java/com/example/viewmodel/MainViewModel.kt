@@ -2,11 +2,13 @@ package com.example.viewmodel
 
 import android.app.Application
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.AmbientAudioEngine
 import com.example.data.AppDatabase
 import com.example.data.BackupSyncManager
+import com.example.data.NotificationSettings
 import com.example.data.PreferencesManager
 import com.example.data.ProfileBundle
 import com.example.data.ScheduleRepository
@@ -32,10 +34,14 @@ import com.example.model.ThemeSettings
 import com.example.model.ToastMessage
 import com.example.model.WrappedPeriodMode
 import com.example.model.WrappedStats
+import com.example.notifications.NotificationHelper
+import com.example.notifications.NotificationScheduler
 import com.example.util.DateUtils
 import com.example.util.ImageInspection
 import com.example.util.WallpaperUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,16 +49,44 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+@Immutable
 data class DayStats(val done: Int, val total: Int, val percent: Int)
+
+@Immutable
 data class WeekStats(val done: Int, val total: Int, val percent: Int)
 
+@Immutable
+data class ProfileMetrics(
+    val weekStatsMap: Map<Int, WeekStats> = emptyMap(),
+    val dayStatsMap: Map<Long, DayStats> = emptyMap(),
+    val overallPercent: Int = 0,
+    val earnedPoints: Int = 0,
+    val availablePoints: Int = 0,
+    val streakDays: Int = 0,
+    val makeupCredits: Int = 0,
+    val badges: List<AchievementBadge> = emptyList()
+) {
+    fun weekStats(weekNum: Int): WeekStats = weekStatsMap[weekNum] ?: EMPTY_WEEK
+    fun dayStats(weekNum: Int, dayIdx: Int): DayStats = dayStatsMap[keyFor(weekNum, dayIdx)] ?: EMPTY_DAY
+
+    companion object {
+        private val EMPTY_WEEK = WeekStats(0, 0, 0)
+        private val EMPTY_DAY = DayStats(0, 0, 0)
+        fun keyFor(weekNum: Int, dayIdx: Int): Long = (weekNum.toLong() shl 4) or (dayIdx.toLong() and 0xFL)
+    }
+}
+
+@Immutable
 data class FocusTimerState(
     val taskTitle: String = "Phiên tập trung tự do",
     val totalSeconds: Int = 25 * 60,
@@ -61,17 +95,19 @@ data class FocusTimerState(
     val bellEnabled: Boolean = true
 )
 
+@Immutable
 data class PendingAccountSwitch(
     val email: String,
     val carryOver: Boolean
 )
 
+@Immutable
 data class PendingWallpaperPrompt(
     val uri: Uri,
     val inspection: ImageInspection
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val db = AppDatabase.getInstance(application)
     private val prefs = PreferencesManager(application)
@@ -90,6 +126,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.observeBundle(email)
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val _liveThemePreview = MutableStateFlow<ThemeSettings?>(null)
+    val effectiveThemeSettings: StateFlow<ThemeSettings> = combine(currentBundle, _liveThemePreview) { bundle, preview ->
+        preview ?: bundle?.theme ?: ThemeSettings()
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, ThemeSettings())
+
+    val profileMetrics: StateFlow<ProfileMetrics> = currentBundle
+        .map { bundle -> computeMetrics(bundle) }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ProfileMetrics())
 
     private val _selectedWeek = MutableStateFlow(1)
     val selectedWeek: StateFlow<Int> = _selectedWeek.asStateFlow()
@@ -120,6 +167,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _clockText = MutableStateFlow(DateUtils.formatHeaderDateTime())
     val clockText: StateFlow<String> = _clockText.asStateFlow()
+
+    private val _nowHHMM = MutableStateFlow(DateUtils.currentTimeHHMM())
+    val nowHHMM: StateFlow<String> = _nowHHMM.asStateFlow()
 
     private val _todayIso = MutableStateFlow(DateUtils.todayISO())
     val todayIso: StateFlow<String> = _todayIso.asStateFlow()
@@ -183,16 +233,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val shortcutBindings: StateFlow<ShortcutBindings> = prefs.shortcutBindings
         .stateIn(viewModelScope, SharingStarted.Eagerly, ShortcutBindings())
 
+    val notificationSettings: StateFlow<NotificationSettings> = prefs.notificationSettings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, NotificationSettings())
+
+    val hasPromptedNotificationPermission: StateFlow<Boolean> = prefs.hasPromptedNotificationPermission
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     init {
+        NotificationHelper.ensureChannels(application)
         viewModelScope.launch {
             repository.ensureProfileSeeded("")
             // Clock & day rollover watcher
             while (isActive) {
                 _clockText.value = DateUtils.formatHeaderDateTime()
+                val hhmm = DateUtils.currentTimeHHMM()
+                if (hhmm != _nowHHMM.value) {
+                    _nowHHMM.value = hhmm
+                }
                 val nowIso = DateUtils.todayISO()
                 if (nowIso != _todayIso.value) {
                     _todayIso.value = nowIso
-                    postToast("Đã sang ngày mới!", "Lịch trình đã tự động cập nhật sang ngày ${DateUtils.formatShortDate(java.util.Date())}.")
+                    postToast("Ohayou~! Sang ngày mới rồi nè! 🌸", "Hôm nay cũng cùng nhau cố gắng nhé! (${DateUtils.formatShortDate(java.util.Date())})")
                     checkNewMonthWrapped()
                 }
                 delay(1000)
@@ -212,7 +273,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
         }
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(
+                currentBundle.map { b -> b?.let { ScheduleSnapshot(it.email, it.totalWeeks, it.baseMondayIso, it.tasks) } }.distinctUntilChanged(),
+                notificationSettings
+            ) { snap, notifSettings -> snap to notifSettings }
+                .debounce(200)
+                .collect { (snap, notifSettings) ->
+                    val bundle = currentBundle.value
+                    if (snap != null && bundle != null && bundle.email == snap.email) {
+                        NotificationScheduler.rescheduleForBundle(getApplication(), bundle, notifSettings)
+                    }
+                }
+        }
     }
+
+    private data class ScheduleSnapshot(
+        val email: String,
+        val totalWeeks: Int,
+        val baseMondayIso: String,
+        val tasks: List<ScheduleTask>
+    )
 
     fun dismissToast() {
         _toast.value = null
@@ -294,8 +375,124 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Stats & Calculations ---
+    // --- Notification Preferences ---
+    fun updateNotificationSettings(transform: (NotificationSettings) -> NotificationSettings) {
+        viewModelScope.launch {
+            prefs.updateNotificationSettings(transform)
+        }
+    }
+
+    fun markNotificationPermissionPrompted() {
+        viewModelScope.launch {
+            prefs.markNotificationPermissionPrompted()
+        }
+    }
+
+    fun rescheduleNotificationsNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            NotificationScheduler.rescheduleAll(getApplication())
+        }
+    }
+
+    fun sendTestNotificationNow() {
+        val ctx = getApplication<Application>()
+        if (!NotificationHelper.hasNotificationPermission(ctx)) {
+            postToast("Chưa có quyền thông báo", "Hãy bật quyền thông báo cho ứng dụng trước.", isError = true)
+            return
+        }
+        val bundle = currentBundle.value
+        val todayTasks = bundle?.tasks.orEmpty().filter {
+            bundle != null && DateUtils.isTodayWeekDay(bundle.baseMondayIso, it.week, it.day)
+        }
+        NotificationHelper.sendTestNotifications(
+            context = ctx,
+            streakDays = profileMetrics.value.streakDays,
+            doneToday = todayTasks.count { it.done },
+            totalToday = todayTasks.size
+        )
+        postToast("Đã gửi thông báo thử!", "Kiểm tra thanh thông báo của thiết bị.")
+    }
+
+    fun getScheduledNotificationCount(): Int {
+        return NotificationScheduler.countUpcomingTasks(
+            currentBundle.value,
+            notificationSettings.value.taskLeadMinutes
+        )
+    }
+
+    // --- Stats & Calculations (Single-pass O(N) precomputed) ---
+    private fun computeMetrics(bundle: ProfileBundle?): ProfileMetrics {
+        if (bundle == null) return ProfileMetrics()
+        val weekTotals = HashMap<Int, Int>(bundle.totalWeeks)
+        val weekDones = HashMap<Int, Int>(bundle.totalWeeks)
+        val dayTotals = HashMap<Long, Int>(bundle.totalWeeks * 7)
+        val dayDones = HashMap<Long, Int>(bundle.totalWeeks * 7)
+
+        var totalDone = 0
+        var taskPoints = 0
+        var earnedTodayForMakeup = 0
+        var usedMakeup = 0
+
+        bundle.tasks.forEach { t ->
+            weekTotals[t.week] = (weekTotals[t.week] ?: 0) + 1
+            val dk = ProfileMetrics.keyFor(t.week, t.day)
+            dayTotals[dk] = (dayTotals[dk] ?: 0) + 1
+            if (t.done) {
+                totalDone++
+                taskPoints += t.points
+                weekDones[t.week] = (weekDones[t.week] ?: 0) + 1
+                dayDones[dk] = (dayDones[dk] ?: 0) + 1
+                if (t.madeUp) {
+                    usedMakeup++
+                } else if (DateUtils.isTodayWeekDay(bundle.baseMondayIso, t.week, t.day)) {
+                    earnedTodayForMakeup++
+                }
+            }
+        }
+
+        val weekStatsMap = HashMap<Int, WeekStats>(bundle.totalWeeks)
+        var hasFullWeek = false
+        for (w in 1..bundle.totalWeeks) {
+            val tot = weekTotals[w] ?: 0
+            val dn = weekDones[w] ?: 0
+            val pct = if (tot == 0) 0 else Math.round((dn * 100f) / tot)
+            if (tot > 0 && pct == 100) hasFullWeek = true
+            weekStatsMap[w] = WeekStats(dn, tot, pct)
+        }
+
+        val dayStatsMap = HashMap<Long, DayStats>(dayTotals.size)
+        var streak = 0
+        dayTotals.forEach { (dk, tot) ->
+            val dn = dayDones[dk] ?: 0
+            val pct = if (tot == 0) 0 else Math.round((dn * 100f) / tot)
+            dayStatsMap[dk] = DayStats(dn, tot, pct)
+            if (tot > 0 && pct >= 80) streak++
+        }
+
+        val overall = if (bundle.tasks.isEmpty()) 0 else Math.round((totalDone * 100f) / bundle.tasks.size)
+        val earned = taskPoints + bundle.focusSessionsDone * 10
+        val available = (earned - bundle.spentPoints).coerceAtLeast(0)
+        val makeup = (earnedTodayForMakeup - usedMakeup).coerceAtLeast(0)
+        val badges = listOf(
+            AchievementBadge("🌱", "Khởi đầu", totalDone >= 1),
+            AchievementBadge("🔥", "Chuỗi 3 ngày", streak >= 3),
+            AchievementBadge("⏱️", "Tập trung", bundle.focusSessionsDone >= 1),
+            AchievementBadge("👑", "100% Tuần", hasFullWeek)
+        )
+        return ProfileMetrics(
+            weekStatsMap = weekStatsMap,
+            dayStatsMap = dayStatsMap,
+            overallPercent = overall,
+            earnedPoints = earned,
+            availablePoints = available,
+            streakDays = streak,
+            makeupCredits = makeup,
+            badges = badges
+        )
+    }
+
     fun getWeekStats(bundle: ProfileBundle, weekNum: Int): WeekStats {
+        if (currentBundle.value === bundle) return profileMetrics.value.weekStats(weekNum)
         val list = bundle.tasks.filter { it.week == weekNum }
         val done = list.count { it.done }
         val total = list.size
@@ -304,6 +501,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun getDayStats(bundle: ProfileBundle, weekNum: Int, dayIdx: Int): DayStats {
+        if (currentBundle.value === bundle) return profileMetrics.value.dayStats(weekNum, dayIdx)
         val list = bundle.tasks.filter { it.week == weekNum && it.day == dayIdx }
         val done = list.count { it.done }
         val total = list.size
@@ -312,6 +510,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun getOverallPercent(bundle: ProfileBundle): Int {
+        if (currentBundle.value === bundle) return profileMetrics.value.overallPercent
         if (bundle.tasks.isEmpty()) return 0
         val done = bundle.tasks.count { it.done }
         return Math.round((done * 100f) / bundle.tasks.size)
@@ -326,17 +525,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return (getEarnedPoints(bundle) - bundle.spentPoints).coerceAtLeast(0)
     }
 
-    fun getStreakDays(bundle: ProfileBundle): Int {
-        var streak = 0
-        for (w in 1..bundle.totalWeeks) {
-            for (d in 0..6) {
-                val ds = getDayStats(bundle, w, d)
-                if (ds.total > 0 && ds.percent >= 80) streak++
-            }
-        }
-        return streak
-    }
-
     fun getAvailableMakeupCredits(bundle: ProfileBundle): Int {
         val earnedToday = bundle.tasks.count {
             it.done && !it.madeUp && DateUtils.isTodayWeekDay(bundle.baseMondayIso, it.week, it.day)
@@ -345,25 +533,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return (earnedToday - used).coerceAtLeast(0)
     }
 
-    fun getBadges(bundle: ProfileBundle): List<AchievementBadge> {
-        val totalDone = bundle.tasks.count { it.done }
-        val streak = getStreakDays(bundle)
-        val hasFullWeek = (1..bundle.totalWeeks).any { w ->
-            val ws = getWeekStats(bundle, w)
-            ws.total > 0 && ws.percent == 100
-        }
-        return listOf(
-            AchievementBadge("🌱", "Khởi đầu", totalDone >= 1),
-            AchievementBadge("🔥", "Chuỗi 3 ngày", streak >= 3),
-            AchievementBadge("⏱️", "Tập trung", bundle.focusSessionsDone >= 1),
-            AchievementBadge("👑", "100% Tuần", hasFullWeek)
-        )
-    }
-
-    fun isTaskHappeningNow(bundle: ProfileBundle, task: ScheduleTask): Boolean {
+    fun isTaskHappeningNow(bundle: ProfileBundle, task: ScheduleTask, hhmm: String = _nowHHMM.value): Boolean {
         if (task.done) return false
         if (!DateUtils.isTodayWeekDay(bundle.baseMondayIso, task.week, task.day)) return false
-        val hhmm = DateUtils.currentTimeHHMM()
         return hhmm >= task.start && hhmm <= task.end
     }
 
@@ -374,7 +546,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.updateProfileFields(bundle.email, totalWeeks = newTotal)
             _selectedWeek.value = newTotal
-            postToast("Đã thêm tuần mới", "Tuần $newTotal đã sẵn sàng để bạn lên kế hoạch.")
+            postToast("Yattaaa! Thành công rồi!", "Tuần $newTotal đã sẵn sàng! Hôm nay cũng cùng nhau cố gắng nhé!")
         }
     }
 
@@ -382,7 +554,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val bundle = currentBundle.value ?: return
         val srcTasks = bundle.tasks.filter { it.week == _selectedWeek.value }
         if (srcTasks.isEmpty()) {
-            postToast("Tuần trống", "Không có công việc nào để nhân bản.", isError = true)
+            postToast("Ara ara~ Chưa có gì ở đây cả!", "Tuần này chưa có công việc nào để nhân bản nè~", isError = true)
             return
         }
         val nextWeek = _selectedWeek.value + 1
@@ -402,7 +574,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             repository.upsertTasks(bundle.email, copied)
             _selectedWeek.value = nextWeek
-            postToast("Đã nhân bản tuần!", "Lịch trình đã được sao chép sang Tuần $nextWeek.")
+            postToast("Yattaaa! Thành công rồi!", "Lịch trình đã được nhân bản sang Tuần $nextWeek rồi nè~")
         }
     }
 
@@ -433,7 +605,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             repository.upsertTasks(bundle.email, items)
-            postToast("Đã áp dụng mẫu lịch!", "${items.size} đầu việc đã được thêm vào Tuần $wk.")
+            postToast("Yattaaa! Thành công rồi!", "${items.size} đầu việc đã được thêm vào Tuần $wk. Ganbatte!")
         }
     }
 
@@ -447,7 +619,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.upsertTasks(bundle.email, updatedTasks)
             repository.setUnlockedMilestonesForWeek(bundle.email, wk, emptyList())
             repository.updateProfileFields(bundle.email, spentPoints = clampedSpent)
-            postToast("Đã đặt lại tuần", "Tiến độ Tuần $wk đã về 0%.")
+            postToast("New update desu~! Có điều mới rồi nè!", "Tiến độ Tuần $wk đã được đặt lại về 0%.")
         }
     }
 
@@ -475,7 +647,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     bundle.email,
                     cur.copy(title = cleanTitle, week = week, day = day, start = start, end = end, category = category, priority = priority, points = safePoints)
                 )
-                postToast("Đã cập nhật", "Công việc \"$cleanTitle\" đã được lưu.")
+                postToast("New update desu~! Có điều mới rồi nè!", "Công việc \"$cleanTitle\" đã được cập nhật xong xuôi.")
             } else if (repeatWeekdays) {
                 val list = (0..4).map { d ->
                     ScheduleTask(
@@ -486,7 +658,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 repository.upsertTasks(bundle.email, list)
-                postToast("Đã thêm lịch lặp tuần", "\"$cleanTitle\" đã được thêm vào T2 – T6 (Tuần $week).")
+                postToast("Yattaaa! Thành công rồi!", "\"$cleanTitle\" đã được thêm vào lịch T2 – T6 (Tuần $week) nè~")
             } else {
                 val task = ScheduleTask(
                     id = "${bundle.email}_t_$now",
@@ -495,7 +667,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     points = safePoints, sortOrder = bundle.tasks.size, done = false
                 )
                 repository.upsertTask(bundle.email, task)
-                postToast("Đã thêm công việc", "\"$cleanTitle\" vào ${DateUtils.DAY_FULL_NAMES[day]} (Tuần $week).")
+                postToast("Yattaaa! Thành công rồi!", "\"$cleanTitle\" đã sẵn sàng vào ${DateUtils.DAY_FULL_NAMES[day]} (Tuần $week).")
             }
             _selectedWeek.value = week
             _selectedDay.value = day
@@ -510,7 +682,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (bundle.spentPoints > newEarned) {
                 repository.updateProfileFields(bundle.email, spentPoints = newEarned)
             }
-            postToast("Đã xóa công việc", "\"${task.title}\" đã được gỡ khỏi lịch trình.")
+            postToast("New update desu~!", "\"${task.title}\" đã được gỡ khỏi lịch trình rồi nè.")
         }
     }
 
@@ -535,13 +707,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val bundle = currentBundle.value ?: return
         if (DateUtils.isPastWeekDay(bundle.baseMondayIso, task.week, task.day)) {
             if (task.done) {
-                postToast("Đã hoàn thành", "Công việc của ngày trước đã được ghi nhận hoàn thành.")
+                postToast("Sugoiii! Cậu làm tốt lắm đó!", "Công việc của ngày trước đã được ghi nhận hoàn thành rồi nè~")
                 return
             }
             val credits = getAvailableMakeupCredits(bundle)
             val dtStr = DateUtils.formatShortDate(DateUtils.getDateForWeekDay(bundle.baseMondayIso, task.week, task.day))
             if (credits < 1) {
-                postToast("Chưa có Lượt bù!", "Hãy hoàn thành thêm việc của hôm nay để nhận Lượt bù cho việc bỏ lỡ ngày $dtStr.", isError = true)
+                postToast("Ehhh?! Hình như có gì đó sai sai...", "Chưa có Lượt bù nè! Hoàn thành thêm việc hôm nay để nhận lượt cho ngày $dtStr nha~", isError = true)
                 return
             }
             _pendingMakeupTask.value = task
@@ -550,7 +722,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (DateUtils.isFutureWeekDay(bundle.baseMondayIso, task.week, task.day)) {
             val dtStr = DateUtils.formatShortDate(DateUtils.getDateForWeekDay(bundle.baseMondayIso, task.week, task.day))
             val todayStr = DateUtils.formatShortDate(java.util.Date())
-            postToast("Chưa đến ngày!", "Việc này thuộc ngày $dtStr. Chỉ được tích hoàn thành vào đúng ngày hôm nay ($todayStr).", isError = true)
+            postToast("Oopsie~ Thử lại lúc khác nhé!", "Gomenasai~ Việc này thuộc ngày $dtStr, chưa tới hôm nay ($todayStr) đâu nè!", isError = true)
             return
         }
 
@@ -562,7 +734,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val updatedBundle = bundle.copy(tasks = newTasks)
             val ws = getWeekStats(updatedBundle, task.week)
             if (nowDone) {
-                postToast("Hoàn thành công việc!", "+${task.points} điểm thưởng vào quỹ tích lũy.")
+                postToast("Sugoiii! Cậu làm tốt lắm đó!", "Ehehe~ Tớ tự hào về cậu đó! (+${task.points} điểm thưởng vào quỹ tích lũy)")
                 checkAndUnlockMilestones(updatedBundle, task.week, ws.percent)
             } else {
                 val earned = getEarnedPoints(updatedBundle)
@@ -596,7 +768,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val ws = getWeekStats(updatedBundle, task.week)
             checkAndUnlockMilestones(updatedBundle, task.week, ws.percent)
             _confettiTrigger.value += 1
-            postToast("Đã hoàn thành bù!", "Đã dùng 1 Lượt bù cho \"${task.title}\" (+${task.points}đ).", isReward = true)
+            postToast("Yattaaa! Thành công rồi!", "Mission complete! Đã dùng 1 Lượt bù cho \"${task.title}\" (+${task.points}đ).", isReward = true)
         }
     }
 
@@ -613,7 +785,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.setUnlockedMilestonesForWeek(bundle.email, weekNum, currentUnlocked)
             val latest = newlyUnlocked.last()
             _confettiTrigger.value += 1
-            postToast("Tuần $weekNum đạt ${latest.percent}%!", "${latest.emoji} Mở khóa: ${latest.title}", isReward = true)
+            postToast("Kyaa~ Cậu vừa mở khóa thành tựu mới!", "Tuần $weekNum đạt ${latest.percent}% • ${latest.emoji} ${latest.title} — Sugoiii!", isReward = true)
         }
     }
 
@@ -661,7 +833,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             repository.upsertSteps(bundle.email, list)
-            postToast("Đã tạo 3 bước mẫu!", "Bạn có thể tick hoặc sắp xếp lại thứ tự các bước.")
+            postToast("Yattaaa! Thành công rồi!", "Đã tạo 3 bước mẫu rồi nè! Tick hoặc sắp xếp lại thoải mái nha~")
         }
     }
 
@@ -672,7 +844,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.upsertStep(bundle.email, updated)
             val newSteps = task.steps.map { if (it.id == step.id) updated else it }
             if (newSteps.isNotEmpty() && newSteps.all { it.done }) {
-                postToast("Tuyệt vời! 🎉", "Bạn đã hoàn thành 100% quy trình của \"${task.title}\".", isReward = true)
+                postToast("Mission complete! Senpai thật đỉnh! 💗", "Sugoiii! Cậu hoàn thành 100% quy trình của \"${task.title}\" rồi đó!", isReward = true)
             }
         }
     }
@@ -722,7 +894,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             repository.upsertMilestone(bundle.email, item)
-            postToast(if (existingId != null) "Đã cập nhật mốc thưởng" else "Đã thêm mốc thưởng", "${item.emoji} Mốc $safePct%: $cleanTitle")
+            postToast(
+                if (existingId != null) "New update desu~! Có điều mới rồi nè!" else "Yattaaa! Thành công rồi!",
+                "${item.emoji} Mốc $safePct%: $cleanTitle đã được lưu!"
+            )
         }
     }
 
@@ -731,7 +906,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (bundle.milestones.size <= 1) return
         viewModelScope.launch {
             repository.deleteMilestone(id)
-            postToast("Đã xóa mốc thưởng", "Danh sách mốc thưởng đã được cập nhật.")
+            postToast("New update desu~!", "Danh sách mốc thưởng đã được cập nhật rồi nè.")
         }
     }
 
@@ -758,7 +933,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             repository.upsertReward(bundle.email, item)
-            postToast(if (existing != null) "Đã cập nhật phần thưởng" else "Đã thêm phần thưởng", "${item.emoji} $cleanTitle (${item.cost}đ)")
+            postToast(
+                if (existing != null) "New update desu~! Có điều mới rồi nè!" else "Yattaaa! Thành công rồi!",
+                "${item.emoji} $cleanTitle (${item.cost}đ) đã sẵn sàng!"
+            )
         }
     }
 
@@ -770,14 +948,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val bundle = currentBundle.value ?: return
         val available = getAvailablePoints(bundle)
         if (available < reward.cost) {
-            postToast("Chưa đủ điểm", "Bạn cần thêm ${reward.cost - available}đ để đổi thưởng này.", isError = true)
+            postToast("Mouu~ Hình như chưa đủ điểm rồi...", "Cậu cần thêm ${reward.cost - available}đ nữa mới đổi được món này nha. Ganbatte!", isError = true)
             return
         }
         viewModelScope.launch {
             repository.updateProfileFields(bundle.email, spentPoints = bundle.spentPoints + reward.cost)
             repository.upsertReward(bundle.email, reward.copy(redeemedCount = reward.redeemedCount + 1))
             _confettiTrigger.value += 1
-            postToast("Đổi thưởng thành công!", "Hãy tận hưởng ${reward.emoji} ${reward.title} nhé!", isReward = true)
+            postToast("Yattaaa! Thành công rồi! 💗", "Ehehe~ Tận hưởng ${reward.emoji} ${reward.title} thôi nàooo~", isReward = true)
         }
     }
 
@@ -838,7 +1016,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         _confettiTrigger.value += 1
-        postToast("Hoàn thành phiên tập trung!", "+10 điểm thưởng tập trung đã được cộng.", isReward = true)
+        postToast("Mission complete! Senpai thật đỉnh! 💗", "Sugoiii! Cậu hoàn thành phiên tập trung rồi (+10 điểm thưởng).", isReward = true)
         _focusState.value = cur.copy(remainingSeconds = cur.totalSeconds, isRunning = false)
     }
 
@@ -864,14 +1042,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val bundle = currentBundle.value ?: return
         val cleanUrl = url.trim()
         if (cleanUrl.isEmpty()) {
-            postToast("Thiếu link nhạc", "Hãy dán link Spotify hoặc YouTube trước khi lưu.", isError = true)
+            postToast("Oopsie~ Thử lại một lần nữa nhé!", "Hãy dán link Spotify hoặc YouTube trước khi lưu nha~", isError = true)
             return
         }
         val cleanName = name.trim().ifBlank { "Danh sách của tôi" }
         val pl = SavedPlaylist("${bundle.email}_pl_${System.currentTimeMillis()}", cleanName, cleanUrl)
         viewModelScope.launch {
             repository.upsertPlaylist(bundle.email, pl)
-            postToast("Đã lưu danh sách phát!", "\"$cleanName\" đã được thêm vào phím tắt.")
+            postToast("Yattaaa! Thành công rồi!", "Danh sách phát \"$cleanName\" đã được thêm vào phím tắt nè~")
         }
     }
 
@@ -882,6 +1060,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // --- Theme & Wallpaper ---
     fun selectThemePreset(preset: ThemePreset) {
         val bundle = currentBundle.value ?: return
+        _liveThemePreview.value = null
         val newTheme = bundle.theme.copy(
             preset = preset,
             customImagePath = "",
@@ -893,9 +1072,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.updateProfileFields(bundle.email, theme = newTheme) }
     }
 
-    fun updateThemeSettings(transform: (ThemeSettings) -> ThemeSettings) {
+    fun previewThemeSettings(transform: (ThemeSettings) -> ThemeSettings) {
+        val base = _liveThemePreview.value ?: currentBundle.value?.theme ?: return
+        _liveThemePreview.value = transform(base)
+    }
+
+    fun commitThemeSettings(transform: (ThemeSettings) -> ThemeSettings) {
         val bundle = currentBundle.value ?: return
-        viewModelScope.launch { repository.updateProfileFields(bundle.email, theme = transform(bundle.theme)) }
+        val base = _liveThemePreview.value ?: bundle.theme
+        val updated = transform(base)
+        _liveThemePreview.value = null
+        viewModelScope.launch { repository.updateProfileFields(bundle.email, theme = updated) }
+    }
+
+    fun updateThemeSettings(transform: (ThemeSettings) -> ThemeSettings) {
+        commitThemeSettings(transform)
     }
 
     fun applyPickedWallpaper(uri: Uri) {
@@ -937,10 +1128,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             optimize = optimize
         )
         if (path == null) {
-            postToast("Không thể đọc ảnh", "Vui lòng thử chọn một ảnh khác.", isError = true)
+            postToast("Gomenasai~ Không đọc được ảnh này", "Oopsie~ Cậu thử chọn một ảnh khác nhé!", isError = true)
             return
         }
         val extracted = WallpaperUtils.extractThemeFromFile(path)
+        _liveThemePreview.value = null
         val newTheme = bundle.theme.copy(
             customImagePath = path,
             useBundledWallpaper = false,
@@ -949,7 +1141,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             autoDarkFromImage = extracted.isDark
         )
         repository.updateProfileFields(bundle.email, theme = newTheme)
-        postToast("Đã đổi hình nền & đồng bộ màu!", toastMsg)
+        postToast("New update desu~! Có điều mới rồi nè!", toastMsg)
     }
 
     fun applyPickedAppIcon(uri: Uri) {
@@ -957,11 +1149,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val path = WallpaperUtils.savePickedImage(getApplication(), uri, "appicon", maxDim = 256, quality = 95)
             if (path != null) {
+                _liveThemePreview.value = null
                 repository.updateProfileFields(
                     bundle.email,
                     theme = bundle.theme.copy(appIconImagePath = path, useBundledAppIcon = false)
                 )
-                postToast("Đã đổi biểu tượng!", "Icon đầu trang đã được cập nhật từ ảnh của bạn.")
+                postToast("New update desu~! Có điều mới rồi nè!", "Icon đầu trang mới dễ thương quá chừng luôn~")
             }
         }
     }
@@ -972,9 +1165,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetThemeToDefault() {
         val bundle = currentBundle.value ?: return
+        _liveThemePreview.value = null
         viewModelScope.launch {
             repository.updateProfileFields(bundle.email, theme = ThemeSettings())
-            postToast("Đã khôi phục", "Giao diện đã quay về màu nền mặc định.")
+            postToast("New update desu~!", "Giao diện đã quay về màu nền mặc định rồi nè.")
         }
     }
 
@@ -1017,13 +1211,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val snapshot = if (carryOver) currentBundle.value else null
         repository.ensureProfileSeeded(cleanEmail, snapshot)
         repository.setActiveProfileEmail(cleanEmail)
-        postToast("Đã chuyển tài khoản!", "Đang sử dụng hồ sơ: $cleanEmail")
+        postToast("Okaeri~! Đã chuyển tài khoản!", "Chào mừng hồ sơ $cleanEmail quay lại nè~")
     }
 
     fun logoutToGuest() {
         viewModelScope.launch {
             repository.setActiveProfileEmail("")
-            postToast("Đã đăng xuất", "Đã chuyển về chế độ Khách.")
+            postToast("New update desu~!", "Đã chuyển về chế độ Khách rồi nha~")
         }
     }
 
@@ -1039,7 +1233,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun enableProfileSecurity(secret: String, lockOnLoad: Boolean) {
         val bundle = currentBundle.value ?: return
         if (secret.length < 4) {
-            postToast("Mật khẩu quá ngắn", "Vui lòng nhập ít nhất 4 ký tự hoặc 4 chữ số.", isError = true)
+            postToast("Oopsie~ Thử lại một lần nữa nhé!", "Mật khẩu cần ít nhất 4 ký tự hoặc 4 chữ số nha~", isError = true)
             return
         }
         val salt = BackupSyncManager.generateSaltHex()
@@ -1050,7 +1244,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 bundle.email,
                 security = ProfileSecurity(enabled = true, salt = salt, hash = hash, lockOnLoad = lockOnLoad)
             )
-            postToast("Đã bật bảo mật!", "Mật khẩu bảo vệ đã được lưu cho tài khoản này.")
+            postToast("Yattaaa! Thành công rồi!", "Khóa bảo mật cho tài khoản này đã được bật an toàn rồi nè~")
         }
     }
 
@@ -1058,7 +1252,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val bundle = currentBundle.value ?: return
         viewModelScope.launch {
             repository.updateProfileFields(bundle.email, security = bundle.security.copy(lockOnLoad = lockOnLoad))
-            postToast("Đã cập nhật", if (lockOnLoad) "Sẽ yêu cầu mật khẩu khi mở lại ứng dụng." else "Đã tắt khóa tự động khi mở ứng dụng.")
+            postToast(
+                "New update desu~! Có điều mới rồi nè!",
+                if (lockOnLoad) "Từ giờ tớ sẽ hỏi mật khẩu khi mở lại ứng dụng nha." else "Đã tắt khóa tự động khi mở ứng dụng rồi nè."
+            )
         }
     }
 
@@ -1071,7 +1268,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val bundle = currentBundle.value ?: return
         viewModelScope.launch {
             repository.updateProfileFields(bundle.email, security = ProfileSecurity())
-            postToast("Đã gỡ bảo mật", "Tài khoản không còn yêu cầu mật khẩu.")
+            postToast("New update desu~!", "Tài khoản không còn yêu cầu mật khẩu nữa nha.")
         }
     }
 
@@ -1089,7 +1286,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _startupLockEmail.value = null
         viewModelScope.launch {
             repository.setActiveProfileEmail("")
-            postToast("Chế độ Khách", "Bạn đang tạm dùng chế độ Khách.")
+            postToast("Okaeri~ Chế độ Khách!", "Cậu đang tạm dùng chế độ Khách nè~")
         }
     }
 
@@ -1098,7 +1295,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val bundle = currentBundle.value ?: return null
         val wk = _selectedWeek.value
         if (bundle.tasks.none { it.week == wk }) {
-            postToast("Tuần trống", "Chưa có công việc nào trong tuần này để xuất.", isError = true)
+            postToast("Ara ara~ Chưa có gì ở đây cả!", "Tuần này chưa có công việc nào để xuất file đâu nè~", isError = true)
             return null
         }
         return BackupSyncManager.exportToIcs(wk, bundle.baseMondayIso, bundle.tasks)
@@ -1115,9 +1312,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val parsed = BackupSyncManager.parseProfileFromJson(getApplication(), JSONObject(jsonText), bundle.email)
                 repository.saveBundle(parsed)
-                postToast("Khôi phục thành công!", "Toàn bộ lịch trình và phần thưởng đã được nạp.")
+                postToast("Yattaaa! Thành công rồi!", "Toàn bộ lịch trình và phần thưởng đã được khôi phục nè~")
             } catch (_: Exception) {
-                postToast("File không hợp lệ", "Vui lòng chọn đúng file sao lưu JSON.", isError = true)
+                postToast("Ehhh?! Hình như có gì đó sai sai...", "Gomenasai~ File này không phải sao lưu JSON hợp lệ rồi.", isError = true)
             }
         }
     }
@@ -1127,7 +1324,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return try {
             BackupSyncManager.buildTgbSyncPackage(bundle, verifiedPassword)
         } catch (_: Exception) {
-            postToast("Lỗi tạo gói đồng bộ", "Không thể đóng gói dữ liệu.", isError = true)
+            postToast("Naniii?! Có lỗi xảy ra rồi!", "Mouu~ Tớ bị trục trặc khi đóng gói dữ liệu mất rồi...", isError = true)
             null
         }
     }
@@ -1141,9 +1338,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (targetEmail.isNotEmpty()) unlockedInSession.add(targetEmail)
                 repository.setActiveProfileEmail(targetEmail)
                 postToast(
-                    "Đồng bộ thành công!",
-                    if (targetEmail.isNotEmpty()) "Đã khôi phục toàn bộ dữ liệu & giao diện cho $targetEmail."
-                    else "Đã khôi phục dữ liệu từ thiết bị khác."
+                    "Yattaaa! Thành công rồi!",
+                    if (targetEmail.isNotEmpty()) "Đã khôi phục toàn bộ dữ liệu & giao diện cho $targetEmail nè~"
+                    else "Đã khôi phục dữ liệu từ thiết bị khác rồi nè~"
                 )
             }
             true

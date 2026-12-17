@@ -1,5 +1,7 @@
 package com.example.model
 
+import androidx.compose.runtime.Immutable
+
 enum class TaskCategory(val label: String) {
     WORK("Công việc"),
     STUDY("Học tập"),
@@ -74,6 +76,7 @@ enum class ChartMode { DAYS, WEEKS, CATEGORIES }
 enum class TaskStatusFilter { ALL, PENDING, DONE }
 enum class WrappedPeriodMode { MONTH, HALF_YEAR }
 
+@Immutable
 data class TaskStep(
     val id: String,
     val taskId: String,
@@ -82,6 +85,7 @@ data class TaskStep(
     val sortOrder: Int
 )
 
+@Immutable
 data class ScheduleTask(
     val id: String,
     val week: Int,
@@ -98,6 +102,7 @@ data class ScheduleTask(
     val steps: List<TaskStep> = emptyList()
 )
 
+@Immutable
 data class Milestone(
     val id: String,
     val percent: Int,
@@ -108,6 +113,7 @@ data class Milestone(
     val bonusTip: String
 )
 
+@Immutable
 data class CustomReward(
     val id: String,
     val emoji: String,
@@ -118,12 +124,14 @@ data class CustomReward(
     val redeemedCount: Int = 0
 )
 
+@Immutable
 data class SavedPlaylist(
     val id: String,
     val name: String,
     val url: String
 )
 
+@Immutable
 data class ProfileSecurity(
     val enabled: Boolean = false,
     val salt: String = "",
@@ -131,6 +139,7 @@ data class ProfileSecurity(
     val lockOnLoad: Boolean = false
 )
 
+@Immutable
 data class ThemeSettings(
     val preset: ThemePreset = ThemePreset.AURORA,
     val customImagePath: String = "",
@@ -148,12 +157,14 @@ data class ThemeSettings(
     val autoDarkFromImage: Boolean = false
 )
 
+@Immutable
 data class AchievementBadge(
     val emoji: String,
     val name: String,
     val unlocked: Boolean
 )
 
+@Immutable
 data class WrappedStats(
     val periodLabel: String,
     val totalTasks: Int,
@@ -168,6 +179,7 @@ data class WrappedStats(
     val highlight: String
 )
 
+@Immutable
 data class ToastMessage(
     val id: Long = System.currentTimeMillis(),
     val title: String,

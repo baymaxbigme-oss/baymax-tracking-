@@ -316,7 +316,7 @@ fun RewardsSection(
 
             if (bundle.customRewards.isEmpty()) {
                 Text(
-                    text = "Chưa có phần thưởng tự tạo nào.",
+                    text = "Ara ara~ Chưa có gì ở đây cả! Thêm phần thưởng tự chọn ngay nha~",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

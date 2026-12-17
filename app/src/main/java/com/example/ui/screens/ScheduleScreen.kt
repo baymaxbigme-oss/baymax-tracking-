@@ -95,7 +95,7 @@ fun WeekStripCard(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalAppThemeTokens.current
-    val currentMondayIso = DateUtils.toISODate(DateUtils.getMondayOfDate())
+    val currentMondayIso = remember { DateUtils.toISODate(DateUtils.getMondayOfDate()) }
 
     GlassCard(modifier = modifier.fillMaxWidth(), contentPadding = 14.dp) {
         LazyRow(
@@ -106,10 +106,14 @@ fun WeekStripCard(
                 val weekNum = idx + 1
                 val active = weekNum == selectedWeek
                 val ws = getWeekStats(weekNum)
-                val (mon, sun, isCurrentWeek) = remember(bundle.baseMondayIso, weekNum, currentMondayIso) {
+                val (monStr, sunStr, isCurrentWeek) = remember(bundle.baseMondayIso, weekNum, currentMondayIso) {
                     val m = DateUtils.getDateForWeekDay(bundle.baseMondayIso, weekNum, 0)
                     val s = DateUtils.getDateForWeekDay(bundle.baseMondayIso, weekNum, 6)
-                    Triple(m, s, DateUtils.toISODate(m) == currentMondayIso)
+                    Triple(
+                        DateUtils.formatShortDate(m),
+                        DateUtils.formatShortDate(s),
+                        DateUtils.toISODate(m) == currentMondayIso
+                    )
                 }
 
                 Surface(
@@ -164,7 +168,7 @@ fun WeekStripCard(
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "${DateUtils.formatShortDate(mon)} – ${DateUtils.formatShortDate(sun)}",
+                            text = "$monStr – $sunStr",
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 10.5.sp,
                             color = if (active) tokens.onAccent.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
@@ -311,6 +315,12 @@ fun ScheduleSection(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalAppThemeTokens.current
+    val weekDayDates = remember(bundle.baseMondayIso, selectedWeek) {
+        (0..6).map { d ->
+            val dt = DateUtils.getDateForWeekDay(bundle.baseMondayIso, selectedWeek, d)
+            DateUtils.formatShortDate(dt) to DateUtils.isTodayWeekDay(bundle.baseMondayIso, selectedWeek, d)
+        }
+    }
 
     GlassCard(modifier = modifier.fillMaxWidth(), contentPadding = 16.dp) {
         if (viewMode == ScheduleViewMode.DAY) {
@@ -321,8 +331,7 @@ fun ScheduleSection(
                 for (dayIdx in 0..6) {
                     val ds = getDayStats(selectedWeek, dayIdx)
                     val active = dayIdx == selectedDay
-                    val dt = DateUtils.getDateForWeekDay(bundle.baseMondayIso, selectedWeek, dayIdx)
-                    val isToday = DateUtils.isTodayWeekDay(bundle.baseMondayIso, selectedWeek, dayIdx)
+                    val (dtShort, isToday) = weekDayDates[dayIdx]
 
                     Surface(
                         onClick = { onSelectDay(dayIdx) },
@@ -368,7 +377,7 @@ fun ScheduleSection(
                                 }
                             }
                             Text(
-                                text = DateUtils.formatShortDate(dt),
+                                text = dtShort,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 9.5.sp,
                                 color = if (active) tokens.onAccent.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
@@ -591,8 +600,7 @@ fun ScheduleSection(
                 for (d in 0..6) {
                     val dayTasks = tasksByDay[d].orEmpty()
                     val ds = getDayStats(selectedWeek, d)
-                    val isToday = DateUtils.isTodayWeekDay(bundle.baseMondayIso, selectedWeek, d)
-                    val dt = DateUtils.getDateForWeekDay(bundle.baseMondayIso, selectedWeek, d)
+                    val (dtShort, isToday) = weekDayDates[d]
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (isToday) EmeraldSuccess.copy(alpha = 0.08f) else tokens.glassSubSurface,
@@ -615,7 +623,7 @@ fun ScheduleSection(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "${DateUtils.formatShortDate(dt)}${if (isToday) " • Hôm nay" else ""}",
+                                        text = "$dtShort${if (isToday) " • Hôm nay" else ""}",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -724,14 +732,14 @@ fun ScheduleSection(
                         modifier = Modifier.padding(vertical = 32.dp, horizontal = 16.dp)
                     ) {
                         Text(
-                            text = "Chưa có công việc cho ${DateUtils.DAY_FULL_NAMES[selectedDay]} (Tuần $selectedWeek)",
+                            text = "Ara ara~ Chưa có gì ở đây cả!",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Nhấn \"Thêm công việc\" để lên lịch cho ngày này hoặc lặp cả tuần.",
+                            text = "${DateUtils.DAY_FULL_NAMES[selectedDay]} (Tuần $selectedWeek) đang trống nè. Nhấn \"Thêm công việc\" để bắt đầu nha~",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center

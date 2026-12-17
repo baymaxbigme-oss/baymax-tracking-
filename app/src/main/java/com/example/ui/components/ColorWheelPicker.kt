@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -111,7 +112,7 @@ fun CircularColorWheelPicker(
         if (isFinal) {
             lastEmitMs = now
             latestOnColorCommit(hex)
-        } else if (now - lastEmitMs >= 55L) {
+        } else if (now - lastEmitMs >= 16L) {
             lastEmitMs = now
             latestOnColorChange(hex)
         }
@@ -132,7 +133,7 @@ fun CircularColorWheelPicker(
                 .size(wheelSize)
                 .testTag("color_wheel_canvas")
         ) {
-            Canvas(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape)
@@ -167,65 +168,57 @@ fun CircularColorWheelPicker(
                             emitHsv(hue, sat, value, isFinal = true)
                         }
                     }
-            ) {
-                val radius = min(size.width, size.height) / 2f
-                val center = Offset(size.width / 2f, size.height / 2f)
-
-                // Hue sweep
-                drawCircle(
-                    brush = Brush.sweepGradient(colors = HUE_RING_COLORS, center = center),
-                    radius = radius,
-                    center = center
-                )
-                // White center saturation radial fade
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color.White, Color.Transparent),
-                        center = center,
-                        radius = radius
-                    ),
-                    radius = radius,
-                    center = center
-                )
-                // Gentle brightness preview overlay
-                if (value < 0.99f) {
-                    drawCircle(
-                        color = Color.Black.copy(alpha = ((1f - value) * 0.72f).coerceIn(0f, 0.72f)),
-                        radius = radius,
-                        center = center
-                    )
-                }
-                // Crisp outer border
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.7f),
-                    radius = radius - 1.dp.toPx(),
-                    center = center,
-                    style = Stroke(width = 2.dp.toPx())
-                )
-
-                // Thumb indicator
-                val rad = Math.toRadians(hue.toDouble())
-                val thumbDist = sat * (radius - 4.dp.toPx())
-                val tx = center.x + (cos(rad) * thumbDist).toFloat()
-                val ty = center.y + (sin(rad) * thumbDist).toFloat()
-                val thumbRadius = 10.dp.toPx()
-
-                drawCircle(
-                    color = Color.Black.copy(alpha = 0.28f),
-                    radius = thumbRadius + 2.dp.toPx(),
-                    center = Offset(tx, ty)
-                )
-                drawCircle(
-                    color = Color.White,
-                    radius = thumbRadius + 1.dp.toPx(),
-                    center = Offset(tx, ty)
-                )
-                drawCircle(
-                    color = currentColor,
-                    radius = thumbRadius - 1.5.dp.toPx(),
-                    center = Offset(tx, ty)
-                )
-            }
+                    .drawWithCache {
+                        val radius = min(size.width, size.height) / 2f
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val sweepBrush = Brush.sweepGradient(colors = HUE_RING_COLORS, center = center)
+                        val radialBrush = Brush.radialGradient(
+                            colors = listOf(Color.White, Color.Transparent),
+                            center = center,
+                            radius = radius.coerceAtLeast(1f)
+                        )
+                        val borderStroke = Stroke(width = 2.dp.toPx())
+                        val thumbRadius = 10.dp.toPx()
+                        val borderInset = 1.dp.toPx()
+                        val thumbInset = 4.dp.toPx()
+                        onDrawBehind {
+                            drawCircle(brush = sweepBrush, radius = radius, center = center)
+                            drawCircle(brush = radialBrush, radius = radius, center = center)
+                            if (value < 0.99f) {
+                                drawCircle(
+                                    color = Color.Black.copy(alpha = ((1f - value) * 0.72f).coerceIn(0f, 0.72f)),
+                                    radius = radius,
+                                    center = center
+                                )
+                            }
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.7f),
+                                radius = radius - borderInset,
+                                center = center,
+                                style = borderStroke
+                            )
+                            val rad = Math.toRadians(hue.toDouble())
+                            val thumbDist = sat * (radius - thumbInset)
+                            val tx = center.x + (cos(rad) * thumbDist).toFloat()
+                            val ty = center.y + (sin(rad) * thumbDist).toFloat()
+                            drawCircle(
+                                color = Color.Black.copy(alpha = 0.28f),
+                                radius = thumbRadius + 2.dp.toPx(),
+                                center = Offset(tx, ty)
+                            )
+                            drawCircle(
+                                color = Color.White,
+                                radius = thumbRadius + 1.dp.toPx(),
+                                center = Offset(tx, ty)
+                            )
+                            drawCircle(
+                                color = currentColor,
+                                radius = thumbRadius - 1.5.dp.toPx(),
+                                center = Offset(tx, ty)
+                            )
+                        }
+                    }
+            )
         }
 
         // Smooth Brightness (Value) Slider Bar

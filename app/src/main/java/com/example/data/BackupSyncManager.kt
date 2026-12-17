@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import android.util.Base64
+import androidx.compose.runtime.Immutable
 import com.example.model.CustomReward
 import com.example.model.Milestone
 import com.example.model.ProfileSecurity
@@ -25,6 +26,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
+@Immutable
 data class ProfileBundle(
     val email: String,
     val totalWeeks: Int,

@@ -124,6 +124,7 @@ fun ThemeCustomizationDialog(
     onSelectPreset: (ThemePreset) -> Unit,
     onPickWallpaper: (Uri) -> Unit,
     onPickAppIcon: (Uri) -> Unit,
+    onPreviewTheme: ((ThemeSettings) -> ThemeSettings) -> Unit,
     onUpdateTheme: ((ThemeSettings) -> ThemeSettings) -> Unit,
     onResetTheme: () -> Unit,
     onDismiss: () -> Unit
@@ -339,7 +340,7 @@ fun ThemeCustomizationDialog(
                             selectedColorHex = activeBgHex,
                             quickSwatches = BG_COLOR_SWATCHES,
                             onColorChange = { hex ->
-                                onUpdateTheme {
+                                onPreviewTheme {
                                     it.copy(
                                         customBgColorHex = hex,
                                         customImagePath = "",
@@ -373,7 +374,8 @@ fun ThemeCustomizationDialog(
                             }
                             Slider(
                                 value = themeSettings.overlayPercent.toFloat(),
-                                onValueChange = { v -> onUpdateTheme { it.copy(overlayPercent = v.toInt()) } },
+                                onValueChange = { v -> onPreviewTheme { it.copy(overlayPercent = v.toInt()) } },
+                                onValueChangeFinished = { onUpdateTheme { it } },
                                 valueRange = 0f..70f
                             )
                         }
@@ -434,7 +436,7 @@ fun ThemeCustomizationDialog(
                             CircularColorWheelPicker(
                                 selectedColorHex = activeAccentHex,
                                 quickSwatches = ACCENT_SWATCHES,
-                                onColorChange = { hex -> onUpdateTheme { it.copy(accentColorHex = hex) } },
+                                onColorChange = { hex -> onPreviewTheme { it.copy(accentColorHex = hex) } },
                                 onColorCommit = { hex -> onUpdateTheme { it.copy(accentColorHex = hex) } },
                                 wheelSize = 180.dp
                             )
@@ -458,7 +460,7 @@ fun ThemeCustomizationDialog(
                             CircularColorWheelPicker(
                                 selectedColorHex = activeCardHex,
                                 quickSwatches = CARD_COLOR_SWATCHES,
-                                onColorChange = { hex -> onUpdateTheme { it.copy(customCardColorHex = hex) } },
+                                onColorChange = { hex -> onPreviewTheme { it.copy(customCardColorHex = hex) } },
                                 onColorCommit = { hex -> onUpdateTheme { it.copy(customCardColorHex = hex) } },
                                 wheelSize = 180.dp
                             )
@@ -511,7 +513,8 @@ fun ThemeCustomizationDialog(
                                 }
                                 Slider(
                                     value = themeSettings.cardOpacityPercent.toFloat(),
-                                    onValueChange = { v -> onUpdateTheme { it.copy(cardOpacityPercent = v.toInt()) } },
+                                    onValueChange = { v -> onPreviewTheme { it.copy(cardOpacityPercent = v.toInt()) } },
+                                    onValueChangeFinished = { onUpdateTheme { it } },
                                     valueRange = 45f..98f
                                 )
                             }
@@ -527,7 +530,8 @@ fun ThemeCustomizationDialog(
                                 }
                                 Slider(
                                     value = themeSettings.cardRadiusDp.toFloat(),
-                                    onValueChange = { v -> onUpdateTheme { it.copy(cardRadiusDp = v.toInt()) } },
+                                    onValueChange = { v -> onPreviewTheme { it.copy(cardRadiusDp = v.toInt()) } },
+                                    onValueChangeFinished = { onUpdateTheme { it } },
                                     valueRange = 6f..28f
                                 )
                             }
@@ -1091,9 +1095,9 @@ fun ToolsBackupDialog(
             if (content != null) {
                 try {
                     context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
-                    onShowMessage("Đã xuất file .ics", "Lịch Tuần $selectedWeek đã sẵn sàng nhập vào Google Calendar.", false)
+                    onShowMessage("Yattaaa! Thành công rồi!", "Đã xuất lịch Tuần $selectedWeek (.ics) để nhập vào Google Calendar nè~", false)
                 } catch (_: Exception) {
-                    onShowMessage("Lỗi ghi file", "Không thể lưu file .ics.", true)
+                    onShowMessage("Naniii?! Có lỗi xảy ra rồi!", "Mouu~ Không thể lưu file .ics mất rồi...", true)
                 }
             }
         }
@@ -1105,9 +1109,9 @@ fun ToolsBackupDialog(
             if (content != null) {
                 try {
                     context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
-                    onShowMessage("Đã sao lưu!", "File JSON dữ liệu đã được lưu.", false)
+                    onShowMessage("Yattaaa! Thành công rồi!", "File JSON sao lưu đã được lưu an toàn rồi nè~", false)
                 } catch (_: Exception) {
-                    onShowMessage("Lỗi ghi file", "Không thể lưu file sao lưu JSON.", true)
+                    onShowMessage("Naniii?! Có lỗi xảy ra rồi!", "Mouu~ Không thể lưu file JSON mất rồi...", true)
                 }
             }
         }
@@ -1122,7 +1126,7 @@ fun ToolsBackupDialog(
                     onDismiss()
                 }
             } catch (_: Exception) {
-                onShowMessage("File không hợp lệ", "Vui lòng chọn đúng file sao lưu JSON.", true)
+                onShowMessage("Oopsie~ Thử lại một lần nữa nhé!", "Gomenasai~ File này không phải sao lưu JSON hợp lệ rồi.", true)
             }
         }
     }
@@ -1212,9 +1216,9 @@ fun AccountProfileDialog(
         if (uri != null && pendingSyncPayload.isNotBlank()) {
             try {
                 context.contentResolver.openOutputStream(uri)?.use { it.write(pendingSyncPayload.toByteArray(Charsets.UTF_8)) }
-                onShowMessage("Đã xuất file đồng bộ!", "Gửi file .tgbsync này sang thiết bị khác để nạp.", false)
+                onShowMessage("Yattaaa! Thành công rồi!", "Đã xuất file .tgbsync để gửi sang thiết bị khác rồi nè~", false)
             } catch (_: Exception) {
-                onShowMessage("Lỗi xuất file", "Không thể lưu file .tgbsync.", true)
+                onShowMessage("Naniii?! Có lỗi xảy ra rồi!", "Mouu~ Không thể lưu file .tgbsync mất rồi...", true)
             }
             pendingSyncPayload = ""
         }
@@ -1231,11 +1235,11 @@ fun AccountProfileDialog(
                         pendingPinAction = "import_sync"
                     } else {
                         if (onImportSyncPackage(text, null)) onDismiss()
-                        else onShowMessage("Không thể nhập gói đồng bộ", "Tệp không hợp lệ.", true)
+                        else onShowMessage("Ehhh?! Hình như có gì đó sai sai...", "Gomenasai~ Gói đồng bộ này không hợp lệ rồi.", true)
                     }
                 }
             } catch (_: Exception) {
-                onShowMessage("Không thể đọc tệp", "Tệp đồng bộ không đúng định dạng.", true)
+                onShowMessage("Oopsie~ Thử lại một lần nữa nhé!", "Tệp đồng bộ không đúng định dạng rồi nè~", true)
             }
         }
     }
@@ -1282,7 +1286,7 @@ fun AccountProfileDialog(
                             if (pkg != null) {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("TGBSYNC", pkg))
-                                onShowMessage("Đã copy mã đồng bộ!", "Dán mã này ở thiết bị kia để khôi phục.", false)
+                                onShowMessage("Yattaaa! Thành công rồi!", "Đã copy mã đồng bộ! Dán ở thiết bị kia để khôi phục nha~", false)
                             }
                             pendingPinAction = null
                             true
@@ -1506,7 +1510,7 @@ fun AccountProfileDialog(
                                     if (pkg != null) {
                                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                         cm.setPrimaryClip(ClipData.newPlainText("TGBSYNC", pkg))
-                                        onShowMessage("Đã copy mã đồng bộ!", "Dán mã này ở thiết bị kia để khôi phục.", false)
+                                        onShowMessage("Yattaaa! Thành công rồi!", "Đã copy mã đồng bộ! Dán ở thiết bị kia để khôi phục nha~", false)
                                     }
                                 }
                             },
@@ -1552,10 +1556,10 @@ fun AccountProfileDialog(
                                             pendingPinAction = "import_sync"
                                         } else {
                                             if (onImportSyncPackage(pasteSyncText, null)) onDismiss()
-                                            else onShowMessage("Mã không hợp lệ", "Vui lòng kiểm tra lại chuỗi đồng bộ.", true)
+                                            else onShowMessage("Ehhh?! Hình như có gì đó sai sai...", "Oopsie~ Kiểm tra lại chuỗi đồng bộ rồi thử lại nhé!", true)
                                         }
                                     } catch (_: Exception) {
-                                        onShowMessage("Mã không hợp lệ", "Vui lòng kiểm tra lại chuỗi đồng bộ.", true)
+                                        onShowMessage("Oopsie~ Thử lại một lần nữa nhé!", "Mã đồng bộ chưa đúng định dạng rồi nè~", true)
                                     }
                                 }
                             },
@@ -1620,7 +1624,7 @@ fun SecurityPinDialog(
                         onClick = {
                             scope.launch {
                                 val ok = onSubmit(input)
-                                if (!ok) errorMsg = "Mật khẩu / mã PIN chưa đúng."
+                                if (!ok) errorMsg = "Ehhh?! Hình như có gì đó sai sai... Mật khẩu / mã PIN chưa đúng nè~"
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = tokens.onAccent),
