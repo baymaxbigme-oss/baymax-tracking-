@@ -531,7 +531,7 @@ fun FullScreenAniCompanion(
                     poseBlendAlphaState.floatValue = 0f
                     visualPoseForMood = desiredPose
                 } else if (poseBlendAlphaState.floatValue < 1f) {
-                    val step = (dt / 0.30f) // Silky 300ms crossfade at full native refresh rate
+                    val step = (dt / 0.14f) // Snappy 140ms crossfade with zero lingering ghosting
                     poseBlendAlphaState.floatValue = (poseBlendAlphaState.floatValue + step).coerceAtMost(1f)
                 }
 
@@ -730,13 +730,26 @@ fun FullScreenAniCompanion(
                         } + sin(t * 7.2f) * energy * 1.25f
 
                         val swiping = isSwiping360State.value
+                        val orbitCount = latestOrbitCountState.intValue
+                        val rawPos = anglePosState.floatValue
+                        val subDelta = if (swiping && orbitCount > 1) {
+                            rawPos - floor(rawPos + 0.5f)
+                        } else 0f
+
                         transformOrigin = TransformOrigin(0.5f, 0.24f)
-                        cameraDistance = 20f * density
-                        scaleX = 1f - breathWave * 0.005f - vocalChest * 0.45f
-                        scaleY = 1f + breathWave * 0.009f + vocalChest
+                        cameraDistance = 18f * density
+                        scaleX = if (swiping) {
+                            1f - abs(subDelta) * 0.03f
+                        } else {
+                            1f - breathWave * 0.005f - vocalChest * 0.45f
+                        }
+                        scaleY = if (swiping) 1f else (1f + breathWave * 0.009f + vocalChest)
+                        translationX = if (swiping) (subDelta * 6f * density) else 0f
                         translationY = (bobY + hopOffsetState.value) * (density * 0.55f)
                         rotationZ = if (swiping) 0f else swayDeg
-                        rotationY = if (swiping) (dragVelocityState.floatValue * 1.15f).coerceIn(-9f, 9f) else 0f
+                        rotationY = if (swiping) {
+                            (-subDelta * 18f + dragVelocityState.floatValue * 0.7f).coerceIn(-16f, 16f)
+                        } else 0f
                     }
             ) {
                 if (!isSwiping360State.value) {
@@ -770,35 +783,17 @@ fun FullScreenAniCompanion(
                         )
                     }
                 } else if (orbitBitmaps.size == ORBIT_3D_SPECS.size) {
-                    // 120Hz single-canvas 360° interpolation with cubic easing + horizontal turntable parallax
+                    // Single crisp opaque frame per render -> ZERO afterimage/ghosting ("tàn ảnh") + 120Hz 3D perspective!
                     val count = ORBIT_3D_SPECS.size
-                    val pos = anglePosState.floatValue
-                    val i0 = floor(pos).toInt().mod(count)
-                    val i1 = (i0 + 1).mod(count)
-                    val frac = pos - floor(pos)
-                    val smoothFrac = frac * frac * (3f - 2f * frac)
-                    val parallaxPx = 16f * density
-
-                    val spec0 = ORBIT_3D_SPECS[i0]
-                    val bmp0 = orbitBitmaps[i0]
+                    val nearestIdx = floor(anglePosState.floatValue + 0.5f).toInt().mod(count)
+                    val spec = ORBIT_3D_SPECS[nearestIdx]
+                    val bmp = orbitBitmaps[nearestIdx]
                     drawTopCenteredCropped(
-                        bitmap = bmp0,
-                        zoom = spec0.zoom,
-                        shiftXPx = -frac * parallaxPx,
-                        shiftYPx = spec0.shiftY * density * 0.55f,
-                        alpha = 1f - smoothFrac
+                        bitmap = bmp,
+                        zoom = spec.zoom,
+                        shiftYPx = spec.shiftY * density * 0.55f,
+                        alpha = 1f
                     )
-                    if (smoothFrac > 0.004f) {
-                        val spec1 = ORBIT_3D_SPECS[i1]
-                        val bmp1 = orbitBitmaps[i1]
-                        drawTopCenteredCropped(
-                            bitmap = bmp1,
-                            zoom = spec1.zoom,
-                            shiftXPx = (1f - frac) * parallaxPx,
-                            shiftYPx = spec1.shiftY * density * 0.55f,
-                            alpha = smoothFrac
-                        )
-                    }
                 }
             }
         }

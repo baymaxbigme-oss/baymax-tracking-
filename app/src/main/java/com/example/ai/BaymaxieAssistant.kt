@@ -190,13 +190,14 @@ data class AssistantScheduleContext(
     }
 }
 
-class BaymaxieAssistantClient {
+class BaymaxieAssistantClient(private val appContext: android.content.Context) {
     private val sharedSystemInstruction = content {
         text(BAYMAXIE_SYSTEM_PROMPT.trimIndent())
     }
 
-    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
-        Firebase.ai.generativeModel(
+    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel {
+        configureAppCheck(appContext)
+        return Firebase.ai.generativeModel(
             modelName = modelName,
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig {
@@ -205,6 +206,7 @@ class BaymaxieAssistantClient {
             },
             systemInstruction = sharedSystemInstruction
         )
+    }
 
     private val primaryModel by lazy {
         createModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.MEDIUM)

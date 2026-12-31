@@ -53,7 +53,7 @@ sealed interface AssistantUiState {
 }
 
 class AssistantViewModel(application: Application) : AndroidViewModel(application) {
-    private val client = BaymaxieAssistantClient()
+    private val client = BaymaxieAssistantClient(application)
     private val geminiHistory = mutableListOf<Content>()
     private var activeJob: Job? = null
     private var moodResetJob: Job? = null
@@ -115,7 +115,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             while (maxSide / sampleSize > MAX_IMAGE_DIM_PX * 2) {
                 sampleSize *= 2
             }
-            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
             val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
                 ?: return@withContext null
             val currentMax = max(decoded.width, decoded.height)

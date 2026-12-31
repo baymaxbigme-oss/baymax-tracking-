@@ -1,18 +1,24 @@
 package com.example.ui.modals
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -87,6 +93,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -189,9 +197,12 @@ fun AssistantDialog(
     var activeVoiceLine by remember { mutableStateOf<AhaVoiceLine?>(null) }
     var lastSpokenMessageId by remember { mutableStateOf<String?>(null) }
     var replyReaction by remember { mutableStateOf<AutoReactionPose?>(null) }
+    var isListeningInApp by remember { mutableStateOf(false) }
+    val inputFocusRequester = remember { FocusRequester() }
 
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var ttsInstance by remember { mutableStateOf<TextToSpeech?>(null) }
+    var speechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
 
     val voicePlayer = remember(context) {
         AhaVoicePlayer(context) { playing ->
@@ -331,7 +342,7 @@ fun AssistantDialog(
         }
     }
 
-    // Zero-permission system speech recognizer launcher (no RECORD_AUDIO needed)
+    // System RecognizerIntent popup fallback launcher
     val speechLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -344,6 +355,111 @@ fun AssistantDialog(
                 poseOverride = CompanionPoseOverride.AUTO
                 onSendMessage(spoken)
             }
+        }
+    }
+
+    fun launchSystemRecognizerFallback() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Nói gì đó đi khán giả VIP~")
+        }
+        runCatching {
+            speechLauncher.launch(intent)
+        }.onFailure {
+            Toast.makeText(
+                context,
+                "Thiết bị chưa cài dịch vụ nhận diện giọng nói Google.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun startInAppListening() {
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            launchSystemRecognizerFallback()
+            return
+        }
+        runCatching {
+            speechRecognizer?.destroy()
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            speechRecognizer = recognizer
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    isListeningInApp = true
+                }
+
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {
+                    isListeningInApp = false
+                }
+
+                override fun onError(error: Int) {
+                    isListeningInApp = false
+                    if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                        launchSystemRecognizerFallback()
+                    } else if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        Toast.makeText(context, "Tớ chưa nghe rõ, cậu nói lại gần mic hơn nhé~", Toast.LENGTH_SHORT).show()
+                    } else if (error != SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                        Toast.makeText(context, "Không nhận được giọng nói (mã $error).", Toast.LENGTH_SHORT).show()
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    isListeningInApp = false
+                    val spoken = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                    if (!spoken.isNullOrEmpty()) {
+                        inputText = ""
+                        poseOverride = CompanionPoseOverride.AUTO
+                        onSendMessage(spoken)
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                    if (!partial.isNullOrEmpty()) {
+                        inputText = partial
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            val listenIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            isListeningInApp = true
+            recognizer.startListening(listenIntent)
+        }.onFailure {
+            isListeningInApp = false
+            launchSystemRecognizerFallback()
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startInAppListening()
+        } else {
+            launchSystemRecognizerFallback()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { speechRecognizer?.destroy() }
+            speechRecognizer = null
         }
     }
 
@@ -415,18 +531,34 @@ fun AssistantDialog(
     }
 
     fun launchVoiceInput() {
+        if (isListeningInApp) {
+            runCatching { speechRecognizer?.stopListening() }
+            isListeningInApp = false
+            return
+        }
         if (isBusy) {
             stopAllActivity()
+        } else {
+            runCatching { ttsInstance?.stop() }
+            voicePlayer.stop()
+            isTtsSpeaking = false
+            isVoiceClipPlaying = false
+            activeVoiceLine = null
         }
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Nói gì đó đi khán giả VIP~")
-        }
-        runCatching {
-            speechLauncher.launch(intent)
-        }.onFailure {
-            Toast.makeText(context, "Thiết bị chưa hỗ trợ nhập giọng nói.", Toast.LENGTH_SHORT).show()
+
+        val hasAudioPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            if (hasAudioPermission) {
+                startInAppListening()
+            } else {
+                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        } else {
+            launchSystemRecognizerFallback()
         }
     }
 
@@ -520,401 +652,159 @@ fun AssistantDialog(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // 2. Minimal Top Overlay Bar (= menu left, 360° toggle pill + X close right)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                // Left "=" chat & menu trigger matching screenshot
-                Surface(
-                    onClick = { showChatSheet = !showChatSheet },
-                    shape = CircleShape,
-                    color = Color(0xFF120C22).copy(alpha = 0.44f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("assistant_open_sheet_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.DragHandle,
-                            contentDescription = "Mở lịch sử trò chuyện và gợi ý",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                }
-
-                // Right Close X button
-                Surface(
-                    onClick = onDismiss,
-                    shape = CircleShape,
-                    color = Color(0xFF1E1730).copy(alpha = 0.62f),
-                    border = BorderStroke(1.dp, GlassPillBorder),
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("assistant_close_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Đóng trợ lý ảo",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-
-            // 3. Bottom Companion Control Area (floating subtitle + 4 glass buttons + input pill & white Send/Stop)
+            // 2. Unified Foreground Overlay Column: Top Bar -> Flexible Stage/Sheet -> Always-Accessible Bottom Composer
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .widthIn(max = 580.dp)
+                    .fillMaxSize()
+                    .statusBarsPadding()
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
-                // Floating translucent subtitle bubble (only when full chat sheet is closed)
-                AnimatedVisibility(
-                    visible = !showChatSheet && (uiState is AssistantUiState.Loading || !liveSubtitleText.isNullOrBlank()),
-                    enter = fadeIn(tween(220)) + slideInVertically { it / 3 },
-                    exit = fadeOut(tween(180))
+                // Top Overlay Bar (= menu left, X close right)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
+                    // Left "=" chat & menu trigger
                     Surface(
-                        onClick = { showChatSheet = true },
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF140D26).copy(alpha = 0.68f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (uiState is AssistantUiState.Error) RoseAlert.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.16f)
-                        ),
+                        onClick = { showChatSheet = !showChatSheet },
+                        shape = CircleShape,
+                        color = Color(0xFF120C22).copy(alpha = 0.44f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("assistant_subtitle_card")
+                            .size(48.dp)
+                            .testTag("assistant_open_sheet_button")
                     ) {
-                        if (uiState is AssistantUiState.Loading) {
-                            ThinkingInlineRow()
-                        } else if (!liveSubtitleText.isNullOrBlank()) {
-                            val formatted = remember(liveSubtitleText) { parseRichMessage(liveSubtitleText) }
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                            ) {
-                                Text(
-                                    text = formatted,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (uiState is AssistantUiState.Error) Color(0xFFFDA4AF) else Color.White.copy(alpha = 0.95f),
-                                    lineHeight = 20.sp,
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.DragHandle,
+                                contentDescription = "Mở lịch sử trò chuyện và gợi ý",
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+
+                    // Right Close X button
+                    Surface(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                        color = Color(0xFF1E1730).copy(alpha = 0.62f),
+                        border = BorderStroke(1.dp, GlassPillBorder),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("assistant_close_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Đóng trợ lý ảo",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Middle Flexible Region: either transparent stage + subtitle OR Frosted Glass Chat Sheet
+                Box(
+                    contentAlignment = Alignment.BottomCenter,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    // Floating translucent subtitle bubble (only when full chat sheet is closed)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !showChatSheet && (uiState is AssistantUiState.Loading || !liveSubtitleText.isNullOrBlank()),
+                        enter = fadeIn(tween(220)) + slideInVertically { it / 3 },
+                        exit = fadeOut(tween(180)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .widthIn(max = 580.dp)
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                    ) {
+                        Surface(
+                            onClick = { showChatSheet = true },
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color(0xFF140D26).copy(alpha = 0.68f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (uiState is AssistantUiState.Error) RoseAlert.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.16f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("assistant_subtitle_card")
+                        ) {
+                            if (uiState is AssistantUiState.Loading) {
+                                ThinkingInlineRow()
+                            } else if (!liveSubtitleText.isNullOrBlank()) {
+                                val formatted = remember(liveSubtitleText) { parseRichMessage(liveSubtitleText) }
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                 ) {
                                     Text(
-                                        text = when {
-                                            uiState is AssistantUiState.Streaming -> "Đang trả lời..."
-                                            isTtsSpeaking -> "Đang nói..."
-                                            else -> "Chạm để xem toàn bộ trò chuyện"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = AccentViolet.copy(alpha = 0.85f)
+                                        text = formatted,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (uiState is AssistantUiState.Error) Color(0xFFFDA4AF) else Color.White.copy(alpha = 0.95f),
+                                        lineHeight = 20.sp,
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    if (uiState is AssistantUiState.Error) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         Text(
-                                            text = "Thử lại",
+                                            text = when {
+                                                uiState is AssistantUiState.Streaming -> "Đang trả lời..."
+                                                isTtsSpeaking -> "Đang nói..."
+                                                else -> "Chạm để xem toàn bộ trò chuyện"
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = AccentPink,
-                                            modifier = Modifier.clickable { onRetry() }
+                                            color = AccentViolet.copy(alpha = 0.85f)
                                         )
+                                        if (uiState is AssistantUiState.Error) {
+                                            Text(
+                                                text = "Thử lại",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = AccentPink,
+                                                modifier = Modifier.clickable { onRetry() }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                // Attached image preview chip
-                AnimatedVisibility(visible = attachedImageUri != null) {
-                    attachedImageUri?.let { uri ->
+                    // Slide-up Frosted Glass Sheet docked cleanly ABOVE the bottom composer bar!
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showChatSheet,
+                        enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 2 },
+                        exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { it / 2 },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .widthIn(max = 600.dp)
+                            .fillMaxHeight(0.96f)
+                            .padding(horizontal = 8.dp)
+                    ) {
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = GlassDarkFill,
-                            border = BorderStroke(1.dp, AccentViolet.copy(alpha = 0.45f))
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
-                            ) {
-                                AsyncImage(
-                                    model = uri,
-                                    contentDescription = "Ảnh đính kèm",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                )
-                                Text(
-                                    text = "Đã đính kèm ảnh",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
-                                )
-                                IconButton(
-                                    onClick = onClearImage,
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        contentDescription = "Gỡ ảnh đính kèm",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Row 1: 4 sleek rounded glass action pills matching screenshot
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    // 1. Photo Q&A
-                    GlassActionPill(
-                        onClick = {
-                            if (!isBusy) {
-                                photoPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            }
-                        },
-                        fillColor = if (attachedImageUri != null) GlassRoseHighlight else GlassDarkFill,
-                        borderColor = if (attachedImageUri != null) AccentPink.copy(alpha = 0.65f) else GlassPillBorder,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("assistant_attach_image_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AddPhotoAlternate,
-                            contentDescription = "Gửi ảnh hỏi Aeon•Aha",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-
-                    // 2. Speaker Voice & TTS Toggle
-                    GlassActionPill(
-                        onClick = {
-                            val next = !ttsEnabled
-                            ttsEnabled = next
-                            if (!next) {
-                                runCatching { ttsInstance?.stop() }
-                                voicePlayer.stop()
-                                isTtsSpeaking = false
-                                isVoiceClipPlaying = false
-                                activeVoiceLine = null
-                            } else {
-                                playVoiceClip(AhaVoiceLine.TEASE, force = true)
-                            }
-                        },
-                        fillColor = if (ttsEnabled) Color(0xFF3A2854).copy(alpha = 0.78f) else GlassDarkFill,
-                        borderColor = if (ttsEnabled) AccentViolet.copy(alpha = 0.52f) else GlassPillBorder,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("assistant_tts_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = if (ttsEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = if (ttsEnabled) "Tắt giọng nói" else "Bật giọng nói",
-                            tint = if (ttsEnabled) Color.White else Color.White.copy(alpha = 0.6f),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-
-                    // 3. Mic Voice Input (warm rose-glass pill matching screenshot!)
-                    GlassActionPill(
-                        onClick = { launchVoiceInput() },
-                        fillColor = GlassRoseHighlight,
-                        borderColor = Color(0xFFFBCFE8).copy(alpha = 0.42f),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("assistant_mic_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Mic,
-                            contentDescription = "Nói chuyện bằng giọng nói",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-
-                    // 4. Full Chat History, Topic Prompts & Pose Sheet (with playful dot badge)
-                    Box(modifier = Modifier.weight(1f)) {
-                        GlassActionPill(
-                            onClick = { showChatSheet = !showChatSheet },
-                            fillColor = if (showChatSheet) Color(0xFF4C336E).copy(alpha = 0.85f) else GlassDarkFill,
-                            borderColor = if (showChatSheet) AccentPink.copy(alpha = 0.55f) else GlassPillBorder,
+                            shape = RoundedCornerShape(24.dp),
+                            color = Color(0xFF130D24).copy(alpha = 0.92f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("assistant_chat_sheet_button")
+                                .fillMaxSize()
+                                .testTag("assistant_chat_sheet")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.ChatBubbleOutline,
-                                contentDescription = "Lịch sử chat, chủ đề và biểu cảm",
-                                tint = Color.White,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                        if (messages.isNotEmpty()) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 2.dp, end = 4.dp)
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White)
-                            ) {
-                                Text(
-                                    text = messages.size.coerceAtMost(99).toString(),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFF1A102B)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Row 2: Translucent glass "Hỏi gì cũng được..." input + bright white Send/Stop pill
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
-                        contentAlignment = Alignment.CenterStart,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        Color(0xFF281C3B).copy(alpha = 0.72f),
-                                        Color(0xFF5D3A4F).copy(alpha = 0.62f)
-                                    )
-                                )
-                            )
-                            .border(1.dp, GlassPillBorder, RoundedCornerShape(999.dp))
-                            .padding(horizontal = 18.dp)
-                    ) {
-                        if (inputText.isEmpty()) {
-                            Text(
-                                text = "Hỏi gì cũng được...",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = Color.White.copy(alpha = 0.56f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = inputText,
-                            onValueChange = { inputText = it },
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            cursorBrush = SolidColor(AccentPink),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { submitInput() }),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("assistant_input_field")
-                        )
-                    }
-
-                    val showStop = isBusy || isTtsSpeaking || isVoiceClipPlaying
-                    val canSend = inputText.isNotBlank() || attachedImageUri != null
-                    Surface(
-                        onClick = {
-                            if (showStop) {
-                                stopAllActivity()
-                            } else if (canSend) {
-                                submitInput()
-                            } else {
-                                showChatSheet = true
-                            }
-                        },
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (showStop || canSend) Color.White else Color.White.copy(alpha = 0.90f),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .height(52.dp)
-                            .minimumInteractiveComponentSize()
-                            .testTag(if (showStop) "assistant_stop_button" else "assistant_send_button")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(horizontal = 18.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (showStop) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
-                                contentDescription = if (showStop) "Dừng" else "Gửi",
-                                tint = Color(0xFF140D26),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = if (showStop) "Dừng" else if (canSend) "Gửi" else "Gợi ý",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF140D26),
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 4. Slide-up Frosted Glass Sheet: Full Chat History, Pose Tester & 4 Topic Quick Prompts
-            AnimatedVisibility(
-                visible = showChatSheet,
-                enter = fadeIn(tween(200)) + slideInVertically(tween(260)) { it / 2 },
-                exit = fadeOut(tween(180)) + slideOutVertically(tween(220)) { it / 2 },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    color = Color(0xFF130D24).copy(alpha = 0.92f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 600.dp)
-                        .fillMaxHeight(0.76f)
-                        .imePadding()
-                        .testTag("assistant_chat_sheet")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .navigationBarsPadding()
-                    ) {
+                            Column(modifier = Modifier.fillMaxSize()) {
                         // Sheet Header
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1159,28 +1049,329 @@ fun AssistantDialog(
                                 .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
                         ) {
                             topicPrompts.forEach { (label, prompt) ->
-                                Surface(
-                                    onClick = {
-                                        if (!isBusy) {
-                                            poseOverride = CompanionPoseOverride.AUTO
-                                            showChatSheet = false
-                                            onSendMessage(prompt)
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color(0xFF2B1E44).copy(alpha = 0.88f),
-                                    border = BorderStroke(1.dp, AccentViolet.copy(alpha = 0.35f)),
-                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                TopicPromptsStrip@ run {
+                                    // Keep sheet open when user taps a prompt so they see Aeon•Aha's reply live
+                                    Surface(
+                                        onClick = {
+                                            if (!isBusy) {
+                                                poseOverride = CompanionPoseOverride.AUTO
+                                                onSendMessage(prompt)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = Color(0xFF2B1E44).copy(alpha = 0.88f),
+                                        border = BorderStroke(1.dp, AccentViolet.copy(alpha = 0.35f)),
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                            }
+                        }
+                    }
+                }
+
+                // Always-Accessible Bottom Companion Control Area (never hidden by Chat Sheet or Nav Bar!)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .fillMaxWidth()
+                        .widthIn(max = 580.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    // In-app live voice listening banner
+                    androidx.compose.animation.AnimatedVisibility(visible = isListeningInApp) {
+                        Surface(
+                            onClick = { launchVoiceInput() },
+                            shape = RoundedCornerShape(14.dp),
+                            color = RoseAlert.copy(alpha = 0.28f),
+                            border = BorderStroke(1.dp, AccentPink.copy(alpha = 0.65f))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = null,
+                                    tint = AccentPink,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Đang nghe cậu nói... (Chạm để dừng)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+
+                    // Attached image preview chip
+                    androidx.compose.animation.AnimatedVisibility(visible = attachedImageUri != null) {
+                        attachedImageUri?.let { uri ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = GlassDarkFill,
+                                border = BorderStroke(1.dp, AccentViolet.copy(alpha = 0.45f))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                                 ) {
+                                    AsyncImage(
+                                        model = uri,
+                                        contentDescription = "Ảnh đính kèm",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                    )
                                     Text(
-                                        text = label,
+                                        text = "Đã đính kèm ảnh",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        color = Color.White
+                                    )
+                                    IconButton(
+                                        onClick = onClearImage,
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Gỡ ảnh đính kèm",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Row 1: 4 sleek rounded glass action pills (ALWAYS visible & clickable)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        // 1. Photo Q&A
+                        GlassActionPill(
+                            onClick = {
+                                if (!isBusy) {
+                                    photoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
                                 }
+                            },
+                            fillColor = if (attachedImageUri != null) GlassRoseHighlight else GlassDarkFill,
+                            borderColor = if (attachedImageUri != null) AccentPink.copy(alpha = 0.65f) else GlassPillBorder,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("assistant_attach_image_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AddPhotoAlternate,
+                                contentDescription = "Gửi ảnh hỏi Aeon•Aha",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        // 2. Speaker Voice & TTS Toggle
+                        GlassActionPill(
+                            onClick = {
+                                val next = !ttsEnabled
+                                ttsEnabled = next
+                                if (!next) {
+                                    runCatching { ttsInstance?.stop() }
+                                    voicePlayer.stop()
+                                    isTtsSpeaking = false
+                                    isVoiceClipPlaying = false
+                                    activeVoiceLine = null
+                                } else {
+                                    playVoiceClip(AhaVoiceLine.TEASE, force = true)
+                                }
+                            },
+                            fillColor = if (ttsEnabled) Color(0xFF3A2854).copy(alpha = 0.78f) else GlassDarkFill,
+                            borderColor = if (ttsEnabled) AccentViolet.copy(alpha = 0.52f) else GlassPillBorder,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("assistant_tts_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (ttsEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = if (ttsEnabled) "Tắt giọng nói" else "Bật giọng nói",
+                                tint = if (ttsEnabled) Color.White else Color.White.copy(alpha = 0.6f),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        // 3. Mic Voice Input
+                        GlassActionPill(
+                            onClick = { launchVoiceInput() },
+                            fillColor = if (isListeningInApp) Color(0xFFBE185D).copy(alpha = 0.88f) else GlassRoseHighlight,
+                            borderColor = if (isListeningInApp) Color.White.copy(alpha = 0.75f) else Color(0xFFFBCFE8).copy(alpha = 0.42f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("assistant_mic_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isListeningInApp) Icons.Default.Stop else Icons.Default.Mic,
+                                contentDescription = if (isListeningInApp) "Dừng nghe giọng nói" else "Nói chuyện bằng giọng nói",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        // 4. Full Chat History, Topic Prompts & Pose Sheet
+                        Box(modifier = Modifier.weight(1f)) {
+                            GlassActionPill(
+                                onClick = { showChatSheet = !showChatSheet },
+                                fillColor = if (showChatSheet) Color(0xFF4C336E).copy(alpha = 0.85f) else GlassDarkFill,
+                                borderColor = if (showChatSheet) AccentPink.copy(alpha = 0.55f) else GlassPillBorder,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("assistant_chat_sheet_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ChatBubbleOutline,
+                                    contentDescription = "Lịch sử chat, chủ đề và biểu cảm",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            if (messages.isNotEmpty()) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 2.dp, end = 4.dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                ) {
+                                    Text(
+                                        text = messages.size.coerceAtMost(99).toString(),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF1A102B)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Row 2: Translucent glass "Hỏi gì cũng được..." input + bright white Send/Stop pill
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color(0xFF281C3B).copy(alpha = 0.78f),
+                                            Color(0xFF5D3A4F).copy(alpha = 0.68f)
+                                        )
+                                    )
+                                )
+                                .border(1.dp, GlassPillBorder, RoundedCornerShape(999.dp))
+                                .clickable { inputFocusRequester.requestFocus() }
+                                .padding(horizontal = 18.dp)
+                        ) {
+                            if (inputText.isEmpty()) {
+                                Text(
+                                    text = if (isListeningInApp) "Đang nghe..." else "Hỏi gì cũng được...",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = Color.White.copy(alpha = 0.56f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = inputText,
+                                onValueChange = { inputText = it },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = Color.White,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                cursorBrush = SolidColor(AccentPink),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(onSend = { submitInput() }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(inputFocusRequester)
+                                    .testTag("assistant_input_field")
+                            )
+                        }
+
+                        val showStop = isBusy || isTtsSpeaking || isVoiceClipPlaying
+                        val canSend = inputText.isNotBlank() || attachedImageUri != null
+                        Surface(
+                            onClick = {
+                                if (showStop) {
+                                    stopAllActivity()
+                                } else if (canSend) {
+                                    submitInput()
+                                } else if (showChatSheet) {
+                                    inputFocusRequester.requestFocus()
+                                } else {
+                                    showChatSheet = true
+                                }
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (showStop || canSend) Color.White else Color.White.copy(alpha = 0.90f),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier
+                                .height(52.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag(if (showStop) "assistant_stop_button" else "assistant_send_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 18.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (showStop) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = if (showStop) "Dừng" else "Gửi",
+                                    tint = Color(0xFF140D26),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = when {
+                                        showStop -> "Dừng"
+                                        canSend -> "Gửi"
+                                        showChatSheet -> "Nhập"
+                                        else -> "Gợi ý"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF140D26),
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
