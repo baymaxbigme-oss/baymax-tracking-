@@ -20,6 +20,26 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 private val appCheckInstalled = AtomicBoolean(false)
 
+private fun readFirebaseStringResource(appContext: Context, name: String): String? {
+    val candidatePackages = buildList {
+        add(appContext.packageName)
+        runCatching { appContext.resources.getResourcePackageName(com.example.R.string.app_name) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { add(it) }
+        add("com.example")
+    }.distinct()
+
+    for (pkg in candidatePackages) {
+        val id = appContext.resources.getIdentifier(name, "string", pkg)
+        if (id != 0) {
+            val value = runCatching { appContext.getString(id) }.getOrNull()?.takeIf { it.isNotBlank() }
+            if (value != null) return value
+        }
+    }
+    return null
+}
+
 /**
  * Guarantees default FirebaseApp is initialized even on devices/launch paths
  * where FirebaseInitProvider or default resource lookup did not register it.
@@ -34,33 +54,42 @@ fun ensureFirebaseInitialized(context: Context): Boolean {
         return true
     }
 
-    // Explicit fallback reading google-services generated string resources directly from appContext.packageName
+    // Explicit fallback reading google-services generated string resources directly
     return try {
-        fun readResString(name: String): String? {
-            val id = appContext.resources.getIdentifier(name, "string", appContext.packageName)
-            if (id == 0) return null
-            return appContext.getString(id).takeIf { it.isNotBlank() }
-        }
-
-        val appId = readResString("google_app_id")
-        val apiKey = readResString("google_api_key")
-        val projectId = readResString("project_id")
+        val appId = readFirebaseStringResource(appContext, "google_app_id")
+        val apiKey = readFirebaseStringResource(appContext, "google_api_key")
+        val projectId = readFirebaseStringResource(appContext, "project_id")
         if (appId != null && apiKey != null && projectId != null) {
             val builder = FirebaseOptions.Builder()
                 .setApplicationId(appId)
                 .setApiKey(apiKey)
                 .setProjectId(projectId)
-            readResString("gcm_defaultSenderId")?.let { builder.setGcmSenderId(it) }
-            readResString("google_storage_bucket")?.let { builder.setStorageBucket(it) }
+            readFirebaseStringResource(appContext, "gcm_defaultSenderId")?.let { builder.setGcmSenderId(it) }
+            readFirebaseStringResource(appContext, "google_storage_bucket")?.let { builder.setStorageBucket(it) }
             FirebaseApp.initializeApp(appContext, builder.build())
             FirebaseApp.getApps(appContext).isNotEmpty()
         } else {
-            Log.e(TAG, "Missing Firebase string resources (appId=${appId != null}, apiKey=${apiKey != null}, projectId=${projectId != null})")
+            Log.e(
+                TAG,
+                "Missing Firebase string resources in APK (appId=${appId != null}, apiKey=${apiKey != null}, projectId=${projectId != null})"
+            )
             false
         }
     } catch (e: Exception) {
         Log.e(TAG, "Explicit FirebaseApp fallback initialization failed", e)
         false
+    }
+}
+
+fun diagnoseFirebaseConfigFailure(context: Context): String {
+    val appContext = context.applicationContext ?: context
+    val hasAppId = readFirebaseStringResource(appContext, "google_app_id") != null
+    val hasApiKey = readFirebaseStringResource(appContext, "google_api_key") != null
+    val hasProjectId = readFirebaseStringResource(appContext, "project_id") != null
+    return if (!hasAppId || !hasApiKey || !hasProjectId) {
+        "File APK này chưa đóng gói kèm cấu hình Firebase (google-services.json) nên không thể kết nối AI. Nếu bạn tải từ GitHub hoặc bản cũ, hãy đồng bộ đủ google-services.json hoặc tạo bản Release APK trực tiếp từ AI Studio rồi cài lại nhé!"
+    } else {
+        "Không thể khởi tạo Firebase trên thiết bị này. Hãy thử khởi động lại ứng dụng hoặc cài lại bản Release APK mới nhất."
     }
 }
 
@@ -80,7 +109,7 @@ fun configureAppCheck(context: Context, intent: Intent? = null) {
                     "$DEBUG_STORE_PREFIX$persistenceKey",
                     Context.MODE_PRIVATE
                 )
-                // Synchronous commit() ensures the debug secret is persisted before provider init.
+                // Synchronous commit() ensures the secret is written before provider init.
                 prefs.edit()
                     .putString(DEBUG_SECRET_KEY, debugToken)
                     .commit()
@@ -96,23 +125,17 @@ fun configureAppCheck(context: Context, intent: Intent? = null) {
                 Log.d(TAG, "DebugAppCheckProviderFactory installed.")
             }
         } else if (appCheckInstalled.compareAndSet(false, true)) {
-            val resId = appContext.resources.getIdentifier(
-                RECAPTCHA_SITE_KEY_RES,
-                "string",
-                appContext.packageName
-            )
-            if (resId != 0) {
-                val siteKey = appContext.getString(resId)
-                if (siteKey.isNotBlank()) {
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                        RecaptchaAppCheckProviderFactory.getInstance(siteKey)
-                    )
-                    Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
-                } else {
-                    Log.e(TAG, "recaptcha_site_key resource string is blank.")
-                }
+            val siteKey = readFirebaseStringResource(appContext, RECAPTCHA_SITE_KEY_RES)
+                ?: runCatching { appContext.getString(com.example.R.string.recaptcha_site_key) }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+            if (!siteKey.isNullOrBlank()) {
+                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    RecaptchaAppCheckProviderFactory.getInstance(siteKey)
+                )
+                Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
             } else {
-                Log.e(TAG, "recaptcha_site_key string resource not found in package.")
+                Log.e(TAG, "recaptcha_site_key string resource not found or blank in package.")
             }
         }
     } catch (e: Exception) {
