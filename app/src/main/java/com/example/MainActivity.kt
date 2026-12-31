@@ -121,6 +121,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ai.AssistantScheduleContext
+import com.example.ai.configureAppCheck
 import com.example.model.AppLayoutMode
 import com.example.model.CustomReward
 import com.example.model.MainTab
@@ -135,6 +137,7 @@ import com.example.ui.components.EmojiOrImageIcon
 import com.example.ui.components.GlassCard
 import com.example.ui.components.ToastBanner
 import com.example.ui.modals.AccountProfileDialog
+import com.example.ui.modals.AssistantDialog
 import com.example.ui.modals.ConfirmMakeupDialog
 import com.example.ui.modals.ConfirmResetWeekDialog
 import com.example.ui.modals.DuplicateWeekDialog
@@ -163,6 +166,7 @@ import com.example.ui.theme.LocalAppThemeTokens
 import com.example.ui.theme.RoseAlert
 import com.example.ui.theme.ThoiGianBieuTheme
 import com.example.ui.theme.VioletBonus
+import com.example.viewmodel.AssistantViewModel
 import com.example.viewmodel.FocusTimerState
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.flow.StateFlow
@@ -174,6 +178,8 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Configure Firebase App Check with launch intent before any UI or Firebase calls.
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         enableHighestRefreshRate()
         setContent {
@@ -312,6 +318,8 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
     var showAccountDialog by remember { mutableStateOf(false) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
     var showNotificationsDialog by remember { mutableStateOf(false) }
+    var showAssistantDialog by remember { mutableStateOf(false) }
+    val assistantViewModel: AssistantViewModel = viewModel()
 
     LaunchedEffect(autoShowWrappedMonth) {
         if (autoShowWrappedMonth) {
@@ -343,6 +351,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
         showAccountDialog ||
         showShortcutsDialog ||
         showNotificationsDialog ||
+        showAssistantDialog ||
         pendingMakeupTask != null ||
         pendingWallpaperPrompt != null ||
         startupLockEmail != null ||
@@ -351,6 +360,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
     fun closeTopOverlay(): Boolean {
         return when {
             pendingWallpaperPrompt != null -> { viewModel.dismissWallpaperPrompt(); true }
+            showAssistantDialog -> { showAssistantDialog = false; true }
             showNotificationsDialog -> { showNotificationsDialog = false; true }
             showShortcutsDialog -> { showShortcutsDialog = false; true }
             showTaskDialog -> { showTaskDialog = false; true }
@@ -522,6 +532,10 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                         scope.launch { drawerState.close() }
                                     }
                                 },
+                                onOpenAssistant = {
+                                    showAssistantDialog = true
+                                    scope.launch { drawerState.close() }
+                                },
                                 onOpenFocus = {
                                     showFocusDialog = true
                                     scope.launch { drawerState.close() }
@@ -571,6 +585,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                         isCompactWidth = isCompactWidth,
                                         notificationsActive = hasNotificationPermission && notificationSettings.notificationsEnabled,
                                         onOpenDrawer = { scope.launch { drawerState.open() } },
+                                        onOpenAssistant = { showAssistantDialog = true },
                                         onOpenTheme = { showThemeDialog = true },
                                         onOpenNotifications = { showNotificationsDialog = true },
                                         onSelectLayoutMode = { viewModel.setLayoutMode(it) },
@@ -1246,6 +1261,40 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                         onSubmit = { pin -> viewModel.verifyPendingAccountSwitch(pin) }
                     )
                 }
+
+                if (showAssistantDialog) {
+                    val assistantMessages by assistantViewModel.messages.collectAsStateWithLifecycle()
+                    val assistantUiState by assistantViewModel.uiState.collectAsStateWithLifecycle()
+                    val assistantMood by assistantViewModel.mood.collectAsStateWithLifecycle()
+                    val attachedImageUri by assistantViewModel.attachedImageUri.collectAsStateWithLifecycle()
+                    val scheduleContext = remember(activeBundle, profileMetrics, selectedWeek, selectedDay, nowHHMM) {
+                        AssistantScheduleContext.build(
+                            bundle = activeBundle,
+                            metrics = profileMetrics,
+                            selectedWeek = selectedWeek,
+                            selectedDay = selectedDay,
+                            nowHHMM = nowHHMM
+                        )
+                    }
+                    AssistantDialog(
+                        messages = assistantMessages,
+                        uiState = assistantUiState,
+                        mood = assistantMood,
+                        attachedImageUri = attachedImageUri,
+                        scheduleContext = scheduleContext,
+                        onSendMessage = { text -> assistantViewModel.sendMessage(text, scheduleContext) },
+                        onAttachImage = { uri -> assistantViewModel.setAttachedImage(uri) },
+                        onClearImage = { assistantViewModel.clearAttachedImage() },
+                        onTapCompanion = { assistantViewModel.onCompanionTapped() },
+                        onStop = { assistantViewModel.stopGeneration() },
+                        onRetry = { assistantViewModel.retryLast() },
+                        onClearChat = { assistantViewModel.clearChat() },
+                        onCopied = {
+                            viewModel.postToast("Yattaaa! Thành công rồi!", "Đã sao chép câu trả lời của Aeon•Aha rồi nè~")
+                        },
+                        onDismiss = { showAssistantDialog = false }
+                    )
+                }
             }
 
             ToastBanner(
@@ -1286,6 +1335,7 @@ private fun TopAppHeader(
     isCompactWidth: Boolean,
     notificationsActive: Boolean,
     onOpenDrawer: () -> Unit,
+    onOpenAssistant: () -> Unit,
     onOpenTheme: () -> Unit,
     onOpenNotifications: () -> Unit,
     onSelectLayoutMode: (AppLayoutMode) -> Unit,
@@ -1382,6 +1432,27 @@ private fun TopAppHeader(
                         }
                     }
                     HeaderClockText(clockFlow = clockFlow)
+                }
+
+                // Baymaxie AI Assistant Shortcut
+                Surface(
+                    onClick = onOpenAssistant,
+                    shape = RoundedCornerShape(10.dp),
+                    color = tokens.accentSoftBg,
+                    border = BorderStroke(1.dp, tokens.accentPrimary.copy(alpha = 0.32f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(36.dp)
+                        .testTag("header_assistant_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = "Mở trợ lý Aeon•Aha",
+                            tint = tokens.accentText,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
                 }
 
                 // Notification & Streak Reminder Shortcut
@@ -1704,6 +1775,7 @@ private fun LeftToolDrawer(
     onClose: () -> Unit,
     onSetLayoutMode: (AppLayoutMode) -> Unit,
     onNavigateTab: (MainTab) -> Unit,
+    onOpenAssistant: () -> Unit,
     onOpenFocus: () -> Unit,
     onOpenSound: () -> Unit,
     onOpenWrapped: () -> Unit,
@@ -1870,6 +1942,14 @@ private fun LeftToolDrawer(
 
             Spacer(Modifier.height(10.dp))
             DrawerSectionLabel("TIỆN ÍCH & THƯ GIÃN")
+
+            DrawerNavItem(
+                icon = Icons.Default.AutoAwesome,
+                label = "Trợ lý Aeon•Aha",
+                selected = false,
+                tint = tokens.accentText,
+                modifier = Modifier.testTag("drawer_assistant_button")
+            ) { onOpenAssistant() }
 
             DrawerNavItem(
                 icon = Icons.Default.Timer,
