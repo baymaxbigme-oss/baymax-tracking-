@@ -39,6 +39,7 @@ import com.example.notifications.NotificationScheduler
 import com.example.util.DateUtils
 import com.example.util.ImageInspection
 import com.example.util.WallpaperUtils
+import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -93,6 +94,19 @@ data class FocusTimerState(
     val remainingSeconds: Int = 25 * 60,
     val isRunning: Boolean = false,
     val bellEnabled: Boolean = true
+)
+
+enum class DuplicateConflictMode(val label: String, val desc: String) {
+    OVERWRITE("Ghi đè việc trùng", "Thay thế các việc cùng tên hoặc trùng giờ bắt đầu ở tuần đích"),
+    SKIP("Bỏ qua việc trùng", "Chỉ sao chép những việc chưa có ở tuần đích"),
+    KEEP_BOTH("Giữ cả hai", "Sao chép toàn bộ và giữ nguyên việc cũ ở tuần đích")
+}
+
+@Immutable
+data class DuplicatePreview(
+    val totalSelected: Int,
+    val conflictCount: Int,
+    val willCopyCount: Int
 )
 
 @Immutable
@@ -204,6 +218,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _startupLockEmail = MutableStateFlow<String?>(null)
     val startupLockEmail: StateFlow<String?> = _startupLockEmail.asStateFlow()
     private val unlockedInSession = mutableSetOf<String>()
+    private var lastAutoSelectedEmail: String? = null
 
     private val _pendingAccountSwitch = MutableStateFlow<PendingAccountSwitch?>(null)
     val pendingAccountSwitch: StateFlow<PendingAccountSwitch?> = _pendingAccountSwitch.asStateFlow()
@@ -253,6 +268,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val nowIso = DateUtils.todayISO()
                 if (nowIso != _todayIso.value) {
                     _todayIso.value = nowIso
+                    val bundleNow = currentBundle.value
+                    if (bundleNow != null) {
+                        val realWk = DateUtils.currentRealWeek(bundleNow.baseMondayIso, bundleNow.totalWeeks)
+                        _selectedWeek.value = realWk
+                        _selectedDay.value = DateUtils.todayDayIndex()
+                    }
+                    WidgetUpdater.triggerAsyncUpdate(getApplication())
                     postToast("Ohayou~! Sang ngày mới rồi nè! 🌸", "Hôm nay cũng cùng nhau cố gắng nhé! (${DateUtils.formatShortDate(java.util.Date())})")
                     checkNewMonthWrapped()
                 }
@@ -266,7 +288,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _startupLockEmail.value = email
                     }
                     if (bundle != null) {
-                        if (_selectedWeek.value > bundle.totalWeeks) {
+                        if (lastAutoSelectedEmail != bundle.email) {
+                            lastAutoSelectedEmail = bundle.email
+                            _selectedWeek.value = DateUtils.currentRealWeek(bundle.baseMondayIso, bundle.totalWeeks)
+                            _selectedDay.value = DateUtils.todayDayIndex()
+                        } else if (_selectedWeek.value > bundle.totalWeeks) {
                             _selectedWeek.value = bundle.totalWeeks
                         }
                         checkNewMonthWrapped(bundle)
@@ -283,6 +309,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val bundle = currentBundle.value
                     if (snap != null && bundle != null && bundle.email == snap.email) {
                         NotificationScheduler.rescheduleForBundle(getApplication(), bundle, notifSettings)
+                        WidgetUpdater.updateAllBlocking(getApplication())
                     }
                 }
         }
@@ -309,6 +336,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectWeek(week: Int) {
         _selectedWeek.value = week
+    }
+
+    fun jumpToTodayWeek() {
+        val bundle = currentBundle.value ?: return
+        val rawWk = DateUtils.rawRealWeekIndex(bundle.baseMondayIso).coerceAtLeast(1)
+        if (rawWk > bundle.totalWeeks) {
+            viewModelScope.launch {
+                repository.updateProfileFields(bundle.email, totalWeeks = rawWk)
+                _selectedWeek.value = rawWk
+                _selectedDay.value = DateUtils.todayDayIndex()
+                postToast("New update desu~! Sang tuần mới rồi nè!", "Đã mở Tuần $rawWk (hôm nay). Ganbatte!")
+            }
+        } else {
+            _selectedWeek.value = rawWk
+            _selectedDay.value = DateUtils.todayDayIndex()
+        }
     }
 
     fun selectDay(day: Int) {
@@ -550,32 +593,127 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun duplicateCurrentWeek() {
+    private fun isDuplicateTask(a: ScheduleTask, b: ScheduleTask): Boolean {
+        return a.day == b.day && (
+            a.title.trim().equals(b.title.trim(), ignoreCase = true) ||
+                a.start.trim() == b.start.trim()
+            )
+    }
+
+    fun previewDuplicateWeek(
+        bundle: ProfileBundle,
+        sourceWeek: Int,
+        targetWeek: Int,
+        selectedDays: Set<Int>,
+        conflictMode: DuplicateConflictMode
+    ): DuplicatePreview {
+        val srcTasks = bundle.tasks.filter { it.week == sourceWeek && it.day in selectedDays }
+        val dstTasks = bundle.tasks.filter { it.week == targetWeek && it.day in selectedDays }
+        val conflicts = if (sourceWeek == targetWeek) 0 else srcTasks.count { s -> dstTasks.any { d -> isDuplicateTask(s, d) } }
+        val willCopy = when (conflictMode) {
+            DuplicateConflictMode.OVERWRITE -> srcTasks.size
+            DuplicateConflictMode.SKIP -> (srcTasks.size - conflicts).coerceAtLeast(0)
+            DuplicateConflictMode.KEEP_BOTH -> srcTasks.size
+        }
+        return DuplicatePreview(srcTasks.size, conflicts, willCopy)
+    }
+
+    fun duplicateWeekAdvanced(
+        sourceWeek: Int,
+        targetWeek: Int,
+        selectedDays: Set<Int>,
+        conflictMode: DuplicateConflictMode
+    ) {
         val bundle = currentBundle.value ?: return
-        val srcTasks = bundle.tasks.filter { it.week == _selectedWeek.value }
-        if (srcTasks.isEmpty()) {
-            postToast("Ara ara~ Chưa có gì ở đây cả!", "Tuần này chưa có công việc nào để nhân bản nè~", isError = true)
+        if (selectedDays.isEmpty()) {
+            postToast("Ara ara~ Chưa chọn ngày nào!", "Chọn ít nhất 1 thứ (T2–CN) để nhân bản nha~", isError = true)
             return
         }
-        val nextWeek = _selectedWeek.value + 1
+        if (sourceWeek == targetWeek) {
+            postToast("Oopsie~ Chọn tuần khác nhé!", "Tuần nguồn và tuần đích đang trùng nhau rồi nè~", isError = true)
+            return
+        }
+        val srcTasks = bundle.tasks.filter { it.week == sourceWeek && it.day in selectedDays }
+        if (srcTasks.isEmpty()) {
+            postToast("Ara ara~ Chưa có gì ở đây cả!", "Các ngày đã chọn trong Tuần $sourceWeek chưa có công việc nào nè~", isError = true)
+            return
+        }
+        val dstTasks = bundle.tasks.filter { it.week == targetWeek && it.day in selectedDays }
         val now = System.currentTimeMillis()
-        val copied = srcTasks.mapIndexed { i, t ->
-            t.copy(
-                id = "${bundle.email}_dup_${now}_$i",
-                week = nextWeek,
-                done = false,
-                madeUp = false,
-                steps = emptyList()
-            )
-        }
-        viewModelScope.launch {
-            if (nextWeek > bundle.totalWeeks) {
-                repository.updateProfileFields(bundle.email, totalWeeks = nextWeek)
+        val toDeleteIds = mutableListOf<String>()
+        val toUpsert = mutableListOf<ScheduleTask>()
+        var overwrittenCount = 0
+        var skippedCount = 0
+
+        srcTasks.forEachIndexed { idx, src ->
+            val matching = dstTasks.filter { isDuplicateTask(src, it) }
+            when (conflictMode) {
+                DuplicateConflictMode.OVERWRITE -> {
+                    if (matching.isNotEmpty()) {
+                        overwrittenCount += matching.size
+                        matching.forEach { toDeleteIds.add(it.id) }
+                    }
+                    toUpsert.add(
+                        src.copy(
+                            id = "${bundle.email}_dup_${now}_$idx",
+                            week = targetWeek,
+                            done = false,
+                            madeUp = false,
+                            steps = emptyList()
+                        )
+                    )
+                }
+                DuplicateConflictMode.SKIP -> {
+                    if (matching.isNotEmpty()) {
+                        skippedCount++
+                    } else {
+                        toUpsert.add(
+                            src.copy(
+                                id = "${bundle.email}_dup_${now}_$idx",
+                                week = targetWeek,
+                                done = false,
+                                madeUp = false,
+                                steps = emptyList()
+                            )
+                        )
+                    }
+                }
+                DuplicateConflictMode.KEEP_BOTH -> {
+                    toUpsert.add(
+                        src.copy(
+                            id = "${bundle.email}_dup_${now}_$idx",
+                            week = targetWeek,
+                            done = false,
+                            madeUp = false,
+                            steps = emptyList()
+                        )
+                    )
+                }
             }
-            repository.upsertTasks(bundle.email, copied)
-            _selectedWeek.value = nextWeek
-            postToast("Yattaaa! Thành công rồi!", "Lịch trình đã được nhân bản sang Tuần $nextWeek rồi nè~")
         }
+
+        viewModelScope.launch {
+            if (targetWeek > bundle.totalWeeks) {
+                repository.updateProfileFields(bundle.email, totalWeeks = targetWeek)
+            }
+            toDeleteIds.distinct().forEach { id -> repository.deleteTask(id) }
+            if (toUpsert.isNotEmpty()) {
+                repository.upsertTasks(bundle.email, toUpsert)
+            }
+            _selectedWeek.value = targetWeek
+            val detail = when (conflictMode) {
+                DuplicateConflictMode.OVERWRITE -> "Đã chép ${toUpsert.size} việc (ghi đè $overwrittenCount việc trùng) sang Tuần $targetWeek nè~"
+                DuplicateConflictMode.SKIP -> "Đã chép ${toUpsert.size} việc (bỏ qua $skippedCount việc trùng) sang Tuần $targetWeek nè~"
+                DuplicateConflictMode.KEEP_BOTH -> "Đã chép ${toUpsert.size} việc sang Tuần $targetWeek rồi nè~"
+            }
+            postToast("Yattaaa! Thành công rồi!", detail)
+        }
+    }
+
+    fun duplicateCurrentWeek() {
+        val bundle = currentBundle.value ?: return
+        val nextWeek = _selectedWeek.value + 1
+        duplicateWeekAdvanced(_selectedWeek.value, nextWeek, (0..6).toSet(), DuplicateConflictMode.OVERWRITE)
     }
 
     fun applyScheduleTemplate(templateKey: String) {
@@ -633,56 +771,136 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         category: TaskCategory,
         priority: TaskPriority,
         points: Int,
-        repeatWeekdays: Boolean
+        selectedDays: Set<Int> = setOf(day),
+        overwriteDuplicates: Boolean = true,
+        applyToMatchingInWeek: Boolean = false
     ) {
         val bundle = currentBundle.value ?: return
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
         val safePoints = points.coerceIn(5, 500)
         val now = System.currentTimeMillis()
+        val targetDays = selectedDays.ifEmpty { setOf(day) }.sorted()
+
         viewModelScope.launch {
             if (!existingId.isNullOrBlank()) {
                 val cur = bundle.tasks.firstOrNull { it.id == existingId } ?: return@launch
-                repository.upsertTask(
-                    bundle.email,
-                    cur.copy(title = cleanTitle, week = week, day = day, start = start, end = end, category = category, priority = priority, points = safePoints)
+                val updatedCur = cur.copy(
+                    title = cleanTitle,
+                    week = week,
+                    day = day,
+                    start = start,
+                    end = end,
+                    category = category,
+                    priority = priority,
+                    points = safePoints
                 )
-                postToast("New update desu~! Có điều mới rồi nè!", "Công việc \"$cleanTitle\" đã được cập nhật xong xuôi.")
-            } else if (repeatWeekdays) {
-                val list = (0..4).map { d ->
-                    ScheduleTask(
-                        id = "${bundle.email}_t_${now}_$d",
-                        week = week, day = d, start = start, end = end,
-                        title = cleanTitle, category = category, priority = priority,
-                        points = safePoints, sortOrder = bundle.tasks.size + d, done = false
+                val toUpsert = mutableListOf(updatedCur)
+                var syncUpdated = 0
+                if (applyToMatchingInWeek) {
+                    val siblings = bundle.tasks.filter {
+                        it.id != cur.id &&
+                            it.week == cur.week &&
+                            it.title.trim().equals(cur.title.trim(), ignoreCase = true) &&
+                            it.start.trim() == cur.start.trim()
+                    }
+                    siblings.forEach { sib ->
+                        toUpsert.add(
+                            sib.copy(
+                                title = cleanTitle,
+                                start = start,
+                                end = end,
+                                category = category,
+                                priority = priority,
+                                points = safePoints
+                            )
+                        )
+                        syncUpdated++
+                    }
+                }
+                repository.upsertTasks(bundle.email, toUpsert)
+                val msg = if (syncUpdated > 0) {
+                    "Đã cập nhật \"$cleanTitle\" cùng $syncUpdated bản sao trong tuần nè~"
+                } else {
+                    "Công việc \"$cleanTitle\" đã được cập nhật xong xuôi."
+                }
+                postToast("New update desu~! Có điều mới rồi nè!", msg)
+            } else {
+                val toDeleteIds = mutableListOf<String>()
+                val toInsert = mutableListOf<ScheduleTask>()
+                var replacedCount = 0
+
+                targetDays.forEachIndexed { idx, d ->
+                    if (overwriteDuplicates) {
+                        val dups = bundle.tasks.filter {
+                            it.week == week &&
+                                it.day == d &&
+                                it.title.trim().equals(cleanTitle, ignoreCase = true) &&
+                                it.start.trim() == start.trim()
+                        }
+                        if (dups.isNotEmpty()) {
+                            replacedCount += dups.size
+                            dups.forEach { toDeleteIds.add(it.id) }
+                        }
+                    }
+                    toInsert.add(
+                        ScheduleTask(
+                            id = "${bundle.email}_t_${now}_$idx",
+                            week = week,
+                            day = d,
+                            start = start,
+                            end = end,
+                            title = cleanTitle,
+                            category = category,
+                            priority = priority,
+                            points = safePoints,
+                            sortOrder = bundle.tasks.size + idx,
+                            done = false
+                        )
                     )
                 }
-                repository.upsertTasks(bundle.email, list)
-                postToast("Yattaaa! Thành công rồi!", "\"$cleanTitle\" đã được thêm vào lịch T2 – T6 (Tuần $week) nè~")
-            } else {
-                val task = ScheduleTask(
-                    id = "${bundle.email}_t_$now",
-                    week = week, day = day, start = start, end = end,
-                    title = cleanTitle, category = category, priority = priority,
-                    points = safePoints, sortOrder = bundle.tasks.size, done = false
-                )
-                repository.upsertTask(bundle.email, task)
-                postToast("Yattaaa! Thành công rồi!", "\"$cleanTitle\" đã sẵn sàng vào ${DateUtils.DAY_FULL_NAMES[day]} (Tuần $week).")
+
+                toDeleteIds.distinct().forEach { id -> repository.deleteTask(id) }
+                repository.upsertTasks(bundle.email, toInsert)
+
+                val daysText = if (targetDays.size == 1) {
+                    DateUtils.DAY_FULL_NAMES[targetDays.first()]
+                } else {
+                    targetDays.joinToString(", ") { DateUtils.DAY_LABELS[it] }
+                }
+                val extra = if (replacedCount > 0) " (đã ghi đè $replacedCount việc trùng)" else ""
+                postToast("Yattaaa! Thành công rồi!", "\"$cleanTitle\" → $daysText (Tuần $week)$extra.")
             }
             _selectedWeek.value = week
-            _selectedDay.value = day
+            _selectedDay.value = if (!existingId.isNullOrBlank()) day else targetDays.first()
         }
     }
 
-    fun deleteTask(task: ScheduleTask) {
+    fun deleteTask(task: ScheduleTask, deleteMatchingInWeek: Boolean = false) {
         val bundle = currentBundle.value ?: return
         viewModelScope.launch {
-            repository.deleteTask(task.id)
-            val newEarned = bundle.tasks.filter { it.id != task.id && it.done }.sumOf { it.points } + bundle.focusSessionsDone * 10
+            val matching = if (deleteMatchingInWeek) {
+                bundle.tasks.filter {
+                    it.week == task.week &&
+                        it.title.trim().equals(task.title.trim(), ignoreCase = true) &&
+                        it.start.trim() == task.start.trim()
+                }
+            } else {
+                listOf(task)
+            }
+            val deleteIds = matching.map { it.id }.toSet()
+            deleteIds.forEach { id -> repository.deleteTask(id) }
+
+            val newEarned = bundle.tasks.filter { it.id !in deleteIds && it.done }.sumOf { it.points } + bundle.focusSessionsDone * 10
             if (bundle.spentPoints > newEarned) {
                 repository.updateProfileFields(bundle.email, spentPoints = newEarned)
             }
-            postToast("New update desu~!", "\"${task.title}\" đã được gỡ khỏi lịch trình rồi nè.")
+            val msg = if (deleteIds.size > 1) {
+                "Đã gỡ ${deleteIds.size} việc \"${task.title}\" trong Tuần ${task.week} rồi nè~"
+            } else {
+                "\"${task.title}\" đã được gỡ khỏi lịch trình rồi nè."
+            }
+            postToast("New update desu~!", msg)
         }
     }
 

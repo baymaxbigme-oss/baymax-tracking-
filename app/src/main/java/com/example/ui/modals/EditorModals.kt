@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -43,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,20 +76,24 @@ import com.example.ui.theme.RoseAlert
 import com.example.ui.theme.SkyMakeup
 import com.example.ui.theme.VioletBonus
 import com.example.util.DateUtils
+import com.example.viewmodel.DuplicateConflictMode
+import com.example.viewmodel.DuplicatePreview
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 private val QUICK_EMOJIS = listOf("🎁", "☕", "🧋", "🎬", "🎮", "🍰", "🏆", "📚", "🎧", "✈️", "🌸", "💎", "🍜", "🔥", "⭐", "🎯")
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TaskEditorDialog(
     editingTask: ScheduleTask?,
+    matchingCountInWeek: Int,
     totalWeeks: Int,
     baseMondayIso: String,
     initialWeek: Int,
     initialDay: Int,
     onDismiss: () -> Unit,
+    onDelete: (task: ScheduleTask, deleteMatchingInWeek: Boolean) -> Unit,
     onSave: (
         existingId: String?,
         title: String,
@@ -97,7 +104,9 @@ fun TaskEditorDialog(
         category: TaskCategory,
         priority: TaskPriority,
         points: Int,
-        repeatWeekdays: Boolean
+        selectedDays: Set<Int>,
+        overwriteDuplicates: Boolean,
+        applyToMatchingInWeek: Boolean
     ) -> Unit
 ) {
     val context = LocalContext.current
@@ -106,12 +115,16 @@ fun TaskEditorDialog(
     var title by remember { mutableStateOf(editingTask?.title ?: "") }
     var week by remember { mutableIntStateOf(editingTask?.week ?: initialWeek) }
     var day by remember { mutableIntStateOf(editingTask?.day ?: initialDay) }
+    var selectedDays by remember { mutableStateOf(setOf(editingTask?.day ?: initialDay)) }
+    var overwriteDuplicates by remember { mutableStateOf(true) }
+    var applyToMatching by remember { mutableStateOf(false) }
+    var deleteMatching by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     var start by remember { mutableStateOf(editingTask?.start ?: "09:00") }
     var end by remember { mutableStateOf(editingTask?.end ?: "10:00") }
     var category by remember { mutableStateOf(editingTask?.category ?: TaskCategory.WORK) }
     var priority by remember { mutableStateOf(editingTask?.priority ?: TaskPriority.MEDIUM) }
     var pointsText by remember { mutableStateOf((editingTask?.points ?: 20).toString()) }
-    var repeatWeekdays by remember { mutableStateOf(false) }
 
     var weekExp by remember { mutableStateOf(false) }
     var dayExp by remember { mutableStateOf(false) }
@@ -138,7 +151,7 @@ fun TaskEditorDialog(
                 modifier = Modifier
                     .padding(20.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -189,45 +202,147 @@ fun TaskEditorDialog(
                         }
                     }
 
-                    ExposedDropdownMenuBox(
-                        expanded = dayExp,
-                        onExpandedChange = { dayExp = !dayExp },
-                        modifier = Modifier.weight(1.2f)
-                    ) {
-                        val dt = DateUtils.getDateForWeekDay(baseMondayIso, week, day)
-                        OutlinedTextField(
-                            value = "${DateUtils.DAY_FULL_NAMES[day]} (${DateUtils.formatShortDate(dt)})",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Ngày") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dayExp) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        )
-                        ExposedDropdownMenu(expanded = dayExp, onDismissRequest = { dayExp = false }) {
-                            for (d in 0..6) {
-                                val dDate = DateUtils.getDateForWeekDay(baseMondayIso, week, d)
-                                DropdownMenuItem(
-                                    text = { Text("${DateUtils.DAY_FULL_NAMES[d]} (${DateUtils.formatShortDate(dDate)})") },
-                                    onClick = { day = d; dayExp = false }
-                                )
+                    if (editingTask != null) {
+                        ExposedDropdownMenuBox(
+                            expanded = dayExp,
+                            onExpandedChange = { dayExp = !dayExp },
+                            modifier = Modifier.weight(1.2f)
+                        ) {
+                            val dt = DateUtils.getDateForWeekDay(baseMondayIso, week, day)
+                            OutlinedTextField(
+                                value = "${DateUtils.DAY_FULL_NAMES[day]} (${DateUtils.formatShortDate(dt)})",
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Ngày") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dayExp) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            )
+                            ExposedDropdownMenu(expanded = dayExp, onDismissRequest = { dayExp = false }) {
+                                for (d in 0..6) {
+                                    val dDate = DateUtils.getDateForWeekDay(baseMondayIso, week, d)
+                                    DropdownMenuItem(
+                                        text = { Text("${DateUtils.DAY_FULL_NAMES[d]} (${DateUtils.formatShortDate(dDate)})") },
+                                        onClick = { day = d; dayExp = false }
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
+                // Multi-day selector when adding a task
                 if (editingTask == null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Chọn các ngày trong tuần (T2–CN)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            for (d in 0..6) {
+                                val isSelected = d in selectedDays
+                                Surface(
+                                    onClick = {
+                                        selectedDays = if (isSelected && selectedDays.size > 1) {
+                                            selectedDays - d
+                                        } else {
+                                            selectedDays + d
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSelected) tokens.accentPrimary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) tokens.accentPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("task_day_chip_$d")
+                                ) {
+                                    Text(
+                                        text = DateUtils.DAY_LABELS[d],
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) tokens.onAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "1 ngày" to setOf(initialDay),
+                                "T2–T6" to setOf(0, 1, 2, 3, 4),
+                                "Cuối tuần" to setOf(5, 6),
+                                "Cả tuần" to (0..6).toSet()
+                            ).forEach { (label, preset) ->
+                                val active = selectedDays == preset
+                                Surface(
+                                    onClick = { selectedDays = preset },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (active) tokens.accentSoftBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (active) tokens.accentPrimary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                    ),
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (active) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = { overwriteDuplicates = !overwriteDuplicates },
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Checkbox(checked = overwriteDuplicates, onCheckedChange = { overwriteDuplicates = it })
+                                Text(
+                                    "Ghi đè nếu đã có việc trùng tên & giờ bắt đầu",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                } else if (matchingCountInWeek > 0) {
                     Surface(
-                        onClick = { repeatWeekdays = !repeatWeekdays },
+                        onClick = { applyToMatching = !applyToMatching },
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        color = tokens.accentSoftBg.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, tokens.accentPrimary.copy(alpha = 0.25f))
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Checkbox(checked = repeatWeekdays, onCheckedChange = { repeatWeekdays = it })
-                            Text("Lặp lại cho cả Thứ 2 – Thứ 6 trong tuần này", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Checkbox(checked = applyToMatching, onCheckedChange = { applyToMatching = it })
+                            Text(
+                                "Áp dụng thay đổi cho cả $matchingCountInWeek bản sao trùng tên & giờ trong tuần",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
@@ -324,25 +439,323 @@ fun TaskEditorDialog(
                     )
                 }
 
+                // Inline delete confirmation for editing existing tasks
+                if (editingTask != null && confirmDelete) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = RoseAlert.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, RoseAlert.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Xác nhận xóa công việc?",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.dangerText
+                            )
+                            if (matchingCountInWeek > 0) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = deleteMatching, onCheckedChange = { deleteMatching = it })
+                                    Text(
+                                        "Xóa đồng thời cả $matchingCountInWeek bản sao trong tuần này",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(onClick = { confirmDelete = false }) { Text("Giữ lại") }
+                                Spacer(Modifier.width(6.dp))
+                                Button(
+                                    onClick = {
+                                        onDelete(editingTask, deleteMatching)
+                                        onDismiss()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = RoseAlert, contentColor = Color.White),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.testTag("confirm_delete_task_button")
+                                ) {
+                                    Text(if (deleteMatching && matchingCountInWeek > 0) "Xóa tất cả" else "Xóa việc", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (editingTask != null && !confirmDelete) {
+                        TextButton(
+                            onClick = { confirmDelete = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = tokens.dangerText),
+                            modifier = Modifier.testTag("task_editor_delete_button")
+                        ) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Xóa")
+                        }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onDismiss) { Text("Hủy") }
+                        Spacer(Modifier.width(6.dp))
+                        Button(
+                            onClick = {
+                                if (title.isNotBlank()) {
+                                    val pts = pointsText.toIntOrNull() ?: 20
+                                    onSave(
+                                        editingTask?.id,
+                                        title,
+                                        week,
+                                        day,
+                                        start,
+                                        end,
+                                        category,
+                                        priority,
+                                        pts,
+                                        if (editingTask == null) selectedDays else setOf(day),
+                                        overwriteDuplicates,
+                                        applyToMatching
+                                    )
+                                    onDismiss()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = tokens.onAccent),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("save_task_button")
+                        ) {
+                            Text("Lưu công việc", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun DuplicateWeekDialog(
+    sourceWeekInitial: Int,
+    totalWeeks: Int,
+    tasksInWeek: (Int) -> List<ScheduleTask>,
+    onPreview: (src: Int, dst: Int, days: Set<Int>, mode: DuplicateConflictMode) -> DuplicatePreview,
+    onConfirm: (src: Int, dst: Int, days: Set<Int>, mode: DuplicateConflictMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = LocalAppThemeTokens.current
+    var srcWeek by remember { mutableIntStateOf(sourceWeekInitial) }
+    var targetWeek by remember { mutableIntStateOf(sourceWeekInitial + 1) }
+    var srcExp by remember { mutableStateOf(false) }
+    var dstExp by remember { mutableStateOf(false) }
+
+    val daysWithTasks = remember(srcWeek) {
+        tasksInWeek(srcWeek).map { it.day }.toSet().ifEmpty { (0..6).toSet() }
+    }
+    var selectedDays by remember(srcWeek) { mutableStateOf(daysWithTasks) }
+    var conflictMode by remember { mutableStateOf(DuplicateConflictMode.OVERWRITE) }
+
+    val preview = remember(srcWeek, targetWeek, selectedDays, conflictMode) {
+        onPreview(srcWeek, targetWeek, selectedDays, conflictMode)
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(20.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, tint = tokens.accentText)
+                        Text("Nhân bản tuần nâng cao", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Đóng") }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ExposedDropdownMenuBox(expanded = srcExp, onExpandedChange = { srcExp = !srcExp }, modifier = Modifier.weight(1f)) {
+                        OutlinedTextField(
+                            value = "Tuần $srcWeek",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Từ tuần") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = srcExp) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        )
+                        ExposedDropdownMenu(expanded = srcExp, onDismissRequest = { srcExp = false }) {
+                            for (w in 1..totalWeeks) {
+                                DropdownMenuItem(text = { Text("Tuần $w") }, onClick = {
+                                    srcWeek = w
+                                    if (targetWeek == w) targetWeek = w + 1
+                                    srcExp = false
+                                })
+                            }
+                        }
+                    }
+
+                    ExposedDropdownMenuBox(expanded = dstExp, onExpandedChange = { dstExp = !dstExp }, modifier = Modifier.weight(1f)) {
+                        val targetLabel = if (targetWeek > totalWeeks) "Tuần $targetWeek (Mới)" else "Tuần $targetWeek"
+                        OutlinedTextField(
+                            value = targetLabel,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Sang tuần") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dstExp) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        )
+                        ExposedDropdownMenu(expanded = dstExp, onDismissRequest = { dstExp = false }) {
+                            for (w in 1..(totalWeeks + 1)) {
+                                val lbl = if (w > totalWeeks) "Tuần $w (Tạo mới)" else "Tuần $w"
+                                DropdownMenuItem(text = { Text(lbl) }, onClick = { targetWeek = w; dstExp = false })
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Chọn các thứ cần nhân bản", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (d in 0..6) {
+                            val selected = d in selectedDays
+                            Surface(
+                                onClick = {
+                                    selectedDays = if (selected) selectedDays - d else selectedDays + d
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) tokens.accentPrimary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) tokens.accentPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("dup_day_chip_$d")
+                            ) {
+                                Text(
+                                    text = DateUtils.DAY_LABELS[d],
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) tokens.onAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Có việc" to daysWithTasks, "T2–T6" to setOf(0, 1, 2, 3, 4), "Cả tuần" to (0..6).toSet()).forEach { (label, preset) ->
+                            Surface(
+                                onClick = { selectedDays = preset },
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Khi có việc trùng lặp ở Tuần $targetWeek", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    DuplicateConflictMode.entries.forEach { mode ->
+                        val active = conflictMode == mode
+                        Surface(
+                            onClick = { conflictMode = mode },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (active) tokens.accentSoftBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) tokens.accentPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("dup_mode_${mode.name}")
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) tokens.accentText else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = mode.desc,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Live Preview Summary
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = EmeraldSuccess.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = when {
+                            srcWeek == targetWeek -> "⚠️ Hãy chọn tuần đích khác tuần nguồn nha~"
+                            preview.totalSelected == 0 -> "Chưa có công việc nào ở các thứ đã chọn."
+                            conflictMode == DuplicateConflictMode.OVERWRITE -> "Sẽ chép ${preview.willCopyCount} việc • Ghi đè ${preview.conflictCount} việc trùng."
+                            conflictMode == DuplicateConflictMode.SKIP -> "Sẽ chép ${preview.willCopyCount} việc • Bỏ qua ${preview.conflictCount} việc trùng."
+                            else -> "Sẽ thêm mới toàn bộ ${preview.willCopyCount} việc (giữ cả việc cũ)."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.successText,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text("Hủy") }
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = {
-                            if (title.isNotBlank()) {
-                                val pts = pointsText.toIntOrNull() ?: 20
-                                onSave(editingTask?.id, title, week, day, start, end, category, priority, pts, repeatWeekdays)
-                                onDismiss()
-                            }
+                            onConfirm(srcWeek, targetWeek, selectedDays, conflictMode)
+                            onDismiss()
                         },
+                        enabled = srcWeek != targetWeek && selectedDays.isNotEmpty() && preview.totalSelected > 0,
                         colors = ButtonDefaults.buttonColors(containerColor = tokens.accentPrimary, contentColor = tokens.onAccent),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("save_task_button")
+                        modifier = Modifier.testTag("confirm_duplicate_week_button")
                     ) {
-                        Text("Lưu công việc", fontWeight = FontWeight.Bold)
+                        Text("Nhân bản ngay", fontWeight = FontWeight.Bold)
                     }
                 }
             }

@@ -7,6 +7,7 @@ import com.example.data.AppDatabase
 import com.example.data.PreferencesManager
 import com.example.data.ScheduleRepository
 import com.example.util.DateUtils
+import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,6 +43,7 @@ class TaskReminderReceiver : BroadcastReceiver() {
                         NotificationHelper.cancelNotification(appContext, notifId)
                     }
                     NotificationScheduler.rescheduleAll(appContext)
+                    WidgetUpdater.updateAllBlocking(appContext)
                     return@launch
                 }
 
@@ -133,7 +135,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
         val supported = action == Intent.ACTION_BOOT_COMPLETED ||
             action == Intent.ACTION_MY_PACKAGE_REPLACED ||
             action == Intent.ACTION_TIME_CHANGED ||
-            action == Intent.ACTION_TIMEZONE_CHANGED
+            action == Intent.ACTION_TIMEZONE_CHANGED ||
+            action == Intent.ACTION_DATE_CHANGED
         if (!supported) return
 
         val pendingResult = goAsync()
@@ -141,6 +144,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 NotificationScheduler.rescheduleAll(appContext)
+                WidgetUpdater.updateAllBlocking(appContext)
             } finally {
                 pendingResult.finish()
             }

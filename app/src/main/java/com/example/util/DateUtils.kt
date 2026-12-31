@@ -154,4 +154,21 @@ object DateUtils {
         cal.add(Calendar.MONTH, -1)
         return String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
     }
+
+    /**
+     * 1-based week offset between baseMondayIso and today's Monday (may exceed totalWeeks if a new week began).
+     */
+    fun rawRealWeekIndex(baseMondayIso: String, now: Date = Date()): Int {
+        val baseMon = getMondayOfDate(parseISODate(baseMondayIso))
+        val todayMon = getMondayOfDate(now)
+        val diffDays = Math.round((todayMon.time - baseMon.time).toDouble() / 86_400_000.0).toInt()
+        return (diffDays / 7) + 1
+    }
+
+    /**
+     * Clamped 1-based current week index within [1, totalWeeks].
+     */
+    fun currentRealWeek(baseMondayIso: String, totalWeeks: Int, now: Date = Date()): Int {
+        return rawRealWeekIndex(baseMondayIso, now).coerceIn(1, totalWeeks.coerceAtLeast(1))
+    }
 }

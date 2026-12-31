@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,10 +41,16 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,7 +58,9 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +102,7 @@ fun WeekStripCard(
     viewMode: ScheduleViewMode,
     getWeekStats: (Int) -> WeekStats,
     onSelectWeek: (Int) -> Unit,
+    onJumpToTodayWeek: () -> Unit,
     onAddWeek: () -> Unit,
     onDuplicateWeek: () -> Unit,
     onOpenTemplates: () -> Unit,
@@ -96,14 +111,101 @@ fun WeekStripCard(
 ) {
     val tokens = LocalAppThemeTokens.current
     val currentMondayIso = remember { DateUtils.toISODate(DateUtils.getMondayOfDate()) }
+    val rawRealWeek = remember(bundle.baseMondayIso, currentMondayIso) {
+        DateUtils.rawRealWeekIndex(bundle.baseMondayIso)
+    }
+    val clampedCurrentWeek = rawRealWeek.coerceIn(1, bundle.totalWeeks.coerceAtLeast(1))
+    val pastWeekCount = (clampedCurrentWeek - 1).coerceAtLeast(0)
+    var showPastWeeks by remember(bundle.email) { mutableStateOf(false) }
 
-    GlassCard(modifier = modifier.fillMaxWidth(), contentPadding = 14.dp) {
+    val visibleWeeks = remember(bundle.totalWeeks, clampedCurrentWeek, selectedWeek, showPastWeeks) {
+        (1..bundle.totalWeeks).filter { w ->
+            showPastWeeks || w >= clampedCurrentWeek || w == selectedWeek
+        }
+    }
+    val needsJumpToToday = selectedWeek != clampedCurrentWeek || rawRealWeek > bundle.totalWeeks
+
+    GlassCard(modifier = modifier.fillMaxWidth(), contentPadding = 16.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Lịch theo tuần",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                if (pastWeekCount > 0) {
+                    Surface(
+                        onClick = { showPastWeeks = !showPastWeeks },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (showPastWeeks) tokens.accentSoftBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (showPastWeeks) tokens.accentPrimary.copy(alpha = 0.35f) else Color.Transparent
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("toggle_past_weeks_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.History,
+                                contentDescription = null,
+                                tint = if (showPastWeeks) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (showPastWeeks) "Ẩn tuần cũ" else "Lịch sử ($pastWeekCount)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (showPastWeeks) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (needsJumpToToday) {
+                Surface(
+                    onClick = onJumpToTodayWeek,
+                    shape = RoundedCornerShape(10.dp),
+                    color = EmeraldSuccess.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("jump_today_week_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Default.Today, contentDescription = null, tint = tokens.successText, modifier = Modifier.size(13.dp))
+                        Text(
+                            text = if (rawRealWeek > bundle.totalWeeks) "Tạo tuần hiện tại" else "Tuần này",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.successText
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(count = bundle.totalWeeks, key = { idx -> idx + 1 }) { idx ->
-                val weekNum = idx + 1
+            items(items = visibleWeeks, key = { it }) { weekNum ->
                 val active = weekNum == selectedWeek
                 val ws = getWeekStats(weekNum)
                 val (monStr, sunStr, isCurrentWeek) = remember(bundle.baseMondayIso, weekNum, currentMondayIso) {
@@ -118,15 +220,15 @@ fun WeekStripCard(
 
                 Surface(
                     onClick = { onSelectWeek(weekNum) },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = if (active) tokens.accentPrimary else tokens.glassSubSurface,
                     border = BorderStroke(
                         1.dp,
-                        if (active) tokens.accentPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                        if (active) tokens.accentPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
                     ),
                     modifier = Modifier.testTag("week_tab_$weekNum")
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -151,6 +253,20 @@ fun WeekStripCard(
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                     )
                                 }
+                            } else if (weekNum < clampedCurrentWeek) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (active) tokens.onAccent.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Text(
+                                        text = "Cũ",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (active) tokens.onAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
                             }
                             Surface(
                                 shape = CircleShape,
@@ -166,11 +282,11 @@ fun WeekStripCard(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = "$monStr – $sunStr",
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.5.sp,
+                            fontSize = 11.sp,
                             color = if (active) tokens.onAccent.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -178,7 +294,7 @@ fun WeekStripCard(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
 
         Row(
             modifier = Modifier
@@ -202,7 +318,7 @@ fun WeekStripCard(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = tokens.accentText, modifier = Modifier.size(15.dp))
-                    Text("Thêm tuần mới", style = MaterialTheme.typography.labelMedium, color = tokens.accentText, fontWeight = FontWeight.SemiBold)
+                    Text("Thêm tuần", style = MaterialTheme.typography.labelMedium, color = tokens.accentText, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -220,7 +336,7 @@ fun WeekStripCard(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(14.dp))
-                    Text("Nhân bản tuần", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                    Text("Nhân bản", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -251,13 +367,13 @@ fun WeekStripCard(
             ) {
                 Row(modifier = Modifier.padding(3.dp)) {
                     ViewModePill(
-                        label = "Theo ngày",
+                        label = "Ngày",
                         selected = viewMode == ScheduleViewMode.DAY,
                         onClick = { onChangeViewMode(ScheduleViewMode.DAY) },
                         modifier = Modifier.testTag("view_mode_day")
                     )
                     ViewModePill(
-                        label = "Lưới cả tuần",
+                        label = "Lưới",
                         selected = viewMode == ScheduleViewMode.WEEK_GRID,
                         onClick = { onChangeViewMode(ScheduleViewMode.WEEK_GRID) },
                         modifier = Modifier.testTag("view_mode_week")
@@ -412,33 +528,38 @@ fun ScheduleSection(
             Spacer(Modifier.height(14.dp))
         }
 
-        // Compact HTML-matched Search & Scope Toggle
+        // Search bar + collapsible filter toggle to keep UI airy
+        val activeFilterCount = (if (categoryFilter != null) 1 else 0) +
+            (if (statusFilter != TaskStatusFilter.ALL) 1 else 0) +
+            (if (searchAllWeek) 1 else 0)
+        var filtersExpanded by remember { mutableStateOf(false) }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = tokens.glassSubSurface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
                 modifier = Modifier.weight(1f)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
                     Icon(
                         Icons.Default.Search,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "Tìm kiếm công việc theo tên...",
+                                text = "Tìm công việc...",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -474,100 +595,151 @@ fun ScheduleSection(
             }
 
             Surface(
-                onClick = { onSearchAllWeekChange(!searchAllWeek) },
-                shape = RoundedCornerShape(12.dp),
-                color = tokens.glassSubSurface,
+                onClick = { filtersExpanded = !filtersExpanded },
+                shape = RoundedCornerShape(14.dp),
+                color = if (filtersExpanded || activeFilterCount > 0) tokens.accentSoftBg else tokens.glassSubSurface,
                 border = BorderStroke(
                     1.dp,
-                    if (searchAllWeek) tokens.accentPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                    if (filtersExpanded || activeFilterCount > 0) tokens.accentPrimary.copy(alpha = 0.45f)
+                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
                 ),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .testTag("search_all_week_toggle")
+                    .testTag("toggle_filters_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Checkbox(
-                        checked = searchAllWeek,
-                        onCheckedChange = null,
-                        modifier = Modifier.size(16.dp)
+                    Icon(
+                        Icons.Default.Tune,
+                        contentDescription = "Bộ lọc",
+                        tint = if (filtersExpanded || activeFilterCount > 0) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp)
                     )
-                    Text(
-                        text = "Tìm cả tuần",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // Category pills + status toggle matching HTML flat Tailwind pills
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                FlatCategoryButton(
-                    label = "Tất cả nhóm",
-                    selected = categoryFilter == null,
-                    onClick = { onCategoryFilterChange(null) }
-                )
-                TaskCategory.entries.forEach { cat ->
-                    FlatCategoryButton(
-                        label = cat.label,
-                        selected = categoryFilter == cat,
-                        onClick = { onCategoryFilterChange(if (categoryFilter == cat) null else cat) }
-                    )
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(3.dp)) {
-                    listOf(
-                        TaskStatusFilter.ALL to "Tất cả",
-                        TaskStatusFilter.PENDING to "Chưa xong",
-                        TaskStatusFilter.DONE to "Đã xong"
-                    ).forEach { (filter, label) ->
-                        val selected = statusFilter == filter
-                        Surface(
-                            onClick = { onStatusFilterChange(filter) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                            shadowElevation = 0.dp,
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                    if (activeFilterCount > 0) {
+                        Surface(shape = CircleShape, color = tokens.accentPrimary) {
+                            Text(
+                                text = "$activeFilterCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.onAccent,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
                         }
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        AnimatedVisibility(
+            visible = filtersExpanded,
+            enter = fadeIn(tween(160)) + expandVertically(tween(200)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(180))
+        ) {
+            Column(
+                modifier = Modifier.padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FlatCategoryButton(
+                        label = "Tất cả nhóm",
+                        selected = categoryFilter == null,
+                        onClick = { onCategoryFilterChange(null) }
+                    )
+                    TaskCategory.entries.forEach { cat ->
+                        FlatCategoryButton(
+                            label = cat.label,
+                            selected = categoryFilter == cat,
+                            onClick = { onCategoryFilterChange(if (categoryFilter == cat) null else cat) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(modifier = Modifier.padding(3.dp)) {
+                            listOf(
+                                TaskStatusFilter.ALL to "Tất cả",
+                                TaskStatusFilter.PENDING to "Chưa xong",
+                                TaskStatusFilter.DONE to "Đã xong"
+                            ).forEach { (filter, label) ->
+                                val selected = statusFilter == filter
+                                Surface(
+                                    onClick = { onStatusFilterChange(filter) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                    shadowElevation = 0.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Surface(
+                        onClick = { onSearchAllWeekChange(!searchAllWeek) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (searchAllWeek) tokens.accentSoftBg else tokens.glassSubSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (searchAllWeek) tokens.accentPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("search_all_week_toggle")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Checkbox(
+                                checked = searchAllWeek,
+                                onCheckedChange = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Cả tuần",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (searchAllWeek) tokens.accentText else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
 
         val weekFilteredTasks = remember(
             bundle.tasks,
@@ -747,7 +919,7 @@ fun ScheduleSection(
                     }
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     dayTasks.forEach { task ->
                         key(task.id) {
                             TaskCardItem(
@@ -877,116 +1049,126 @@ private fun TaskCardItem(
         label = "task_bg"
     )
 
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        onClick = onEdit,
+        shape = RoundedCornerShape(16.dp),
         color = cardBg,
         border = BorderStroke(1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("task_card_${task.id}")
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TaskCheckboxButton(task = task, baseMondayIso = baseMondayIso, onClick = onToggle)
+            // Tier 1: Checkbox + Spacious Title + Overflow Menu
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TaskCheckboxButton(task = task, baseMondayIso = baseMondayIso, onClick = onToggle)
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (showDayBadge) {
-                        BadgePill(text = DateUtils.DAY_LABELS[task.day], bg = MaterialTheme.colorScheme.surfaceVariant, fg = MaterialTheme.colorScheme.onSurface)
-                    }
-                    BadgePill(text = "${task.start} – ${task.end}", bg = tokens.accentSoftBg, fg = tokens.accentText)
-                    if (isLive) {
-                        BadgePill(text = "Đang diễn ra", bg = RoseAlert.copy(alpha = 0.16f), fg = tokens.dangerText)
-                    }
-                    BadgePill(
-                        text = task.category.label,
-                        bg = catColor.copy(alpha = 0.14f),
-                        fg = catColor,
-                        border = BorderStroke(1.dp, catColor.copy(alpha = 0.3f))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = task.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        textDecoration = if (task.done) TextDecoration.LineThrough else null,
+                        color = if (task.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    BadgePill(text = "+${task.points}đ", bg = AmberReward.copy(alpha = 0.15f), fg = tokens.warningText)
-                    BadgePill(
-                        text = task.priority.badgeText,
-                        bg = if (task.priority == TaskPriority.HIGH) RoseAlert.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
-                        fg = if (task.priority == TaskPriority.HIGH) tokens.dangerText else MaterialTheme.colorScheme.onSurfaceVariant
+                    Text(
+                        text = buildString {
+                            if (showDayBadge) append("${DateUtils.DAY_LABELS[task.day]} • ")
+                            append("${task.start} – ${task.end}")
+                            if (isLive) append(" • Đang diễn ra")
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isLive) tokens.dangerText else tokens.accentText,
+                        fontWeight = if (isLive) FontWeight.Bold else FontWeight.Medium
                     )
-                    if (task.madeUp) {
-                        BadgePill(
-                            text = "🔄 Đã bù",
-                            bg = SkyMakeup.copy(alpha = 0.15f),
-                            fg = tokens.infoText,
-                            border = BorderStroke(1.dp, SkyMakeup.copy(alpha = 0.3f))
-                        )
-                    }
-                    if (task.steps.isNotEmpty()) {
-                        val doneCount = task.steps.count { it.done }
-                        val pct = (doneCount * 100) / task.steps.size
-                        Surface(
-                            onClick = onWorkflow,
-                            shape = RoundedCornerShape(6.dp),
-                            color = CyanWorkflow.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, CyanWorkflow.copy(alpha = 0.3f)),
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Text(
-                                text = "📋 $doneCount/${task.steps.size} bước ($pct%)",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                color = tokens.infoText,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
                 }
 
-                Text(
-                    text = task.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    textDecoration = if (task.done) TextDecoration.LineThrough else null,
-                    color = if (task.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-                )
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.testTag("task_menu_${task.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Tùy chọn công việc",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Quy trình các bước") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = null, tint = tokens.infoText) },
+                            onClick = { menuExpanded = false; onWorkflow() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Tập trung (Pomodoro)") },
+                            leadingIcon = { Icon(Icons.Default.Timer, contentDescription = null, tint = tokens.warningText) },
+                            onClick = { menuExpanded = false; onFocus() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Chỉnh sửa") },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = tokens.accentText) },
+                            onClick = { menuExpanded = false; onEdit() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Xóa", color = tokens.dangerText) },
+                            leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = tokens.dangerText) },
+                            onClick = { menuExpanded = false; onDelete() }
+                        )
+                    }
+                }
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            // Tier 2: Airy, minimal metadata pills
+            FlowRow(
+                modifier = Modifier.padding(start = 34.dp, end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                InlineActionIcon(
-                    onClick = onWorkflow,
-                    icon = Icons.AutoMirrored.Filled.ListAlt,
-                    contentDescription = "Quy trình các bước",
-                    tint = tokens.infoText,
-                    testTag = "task_workflow_${task.id}"
+                BadgePill(
+                    text = task.category.label,
+                    bg = catColor.copy(alpha = 0.14f),
+                    fg = catColor,
+                    border = BorderStroke(1.dp, catColor.copy(alpha = 0.25f))
                 )
-                InlineActionIcon(
-                    onClick = onFocus,
-                    icon = Icons.Default.Timer,
-                    contentDescription = "Tập trung (Pomodoro)",
-                    tint = tokens.dangerText,
-                    testTag = "task_focus_${task.id}"
-                )
-                InlineActionIcon(
-                    onClick = onEdit,
-                    icon = Icons.Default.Edit,
-                    contentDescription = "Chỉnh sửa",
-                    tint = tokens.accentText,
-                    testTag = "task_edit_${task.id}"
-                )
-                InlineActionIcon(
-                    onClick = onDelete,
-                    icon = Icons.Default.DeleteOutline,
-                    contentDescription = "Xóa",
-                    tint = tokens.dangerText,
-                    testTag = "task_delete_${task.id}"
-                )
+                BadgePill(text = "+${task.points}đ", bg = AmberReward.copy(alpha = 0.14f), fg = tokens.warningText)
+                if (task.priority == TaskPriority.HIGH) {
+                    BadgePill(
+                        text = task.priority.badgeText,
+                        bg = RoseAlert.copy(alpha = 0.14f),
+                        fg = tokens.dangerText
+                    )
+                }
+                if (task.madeUp) {
+                    BadgePill(
+                        text = "🔄 Đã bù",
+                        bg = SkyMakeup.copy(alpha = 0.15f),
+                        fg = tokens.infoText
+                    )
+                }
+                if (task.steps.isNotEmpty()) {
+                    val doneCount = task.steps.count { it.done }
+                    BadgePill(
+                        text = "📋 $doneCount/${task.steps.size} bước",
+                        bg = CyanWorkflow.copy(alpha = 0.14f),
+                        fg = tokens.infoText
+                    )
+                }
             }
         }
     }

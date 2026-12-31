@@ -137,6 +137,7 @@ import com.example.ui.components.ToastBanner
 import com.example.ui.modals.AccountProfileDialog
 import com.example.ui.modals.ConfirmMakeupDialog
 import com.example.ui.modals.ConfirmResetWeekDialog
+import com.example.ui.modals.DuplicateWeekDialog
 import com.example.ui.modals.FocusTimerDialog
 import com.example.ui.modals.MilestoneEditorDialog
 import com.example.ui.modals.MiniFloatingControlBar
@@ -300,6 +301,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
     var editingReward by remember { mutableStateOf<CustomReward?>(null) }
 
     var showTemplatesDialog by remember { mutableStateOf(false) }
+    var showDuplicateWeekDialog by remember { mutableStateOf(false) }
     var showResetWeekDialog by remember { mutableStateOf(false) }
     var showFocusDialog by remember { mutableStateOf(false) }
     var showSoundDialog by remember { mutableStateOf(false) }
@@ -331,6 +333,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
         showMilestoneDialog ||
         showRewardDialog ||
         showTemplatesDialog ||
+        showDuplicateWeekDialog ||
         showResetWeekDialog ||
         showFocusDialog ||
         showSoundDialog ||
@@ -354,6 +357,7 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
             showMilestoneDialog -> { showMilestoneDialog = false; true }
             showRewardDialog -> { showRewardDialog = false; true }
             showTemplatesDialog -> { showTemplatesDialog = false; true }
+            showDuplicateWeekDialog -> { showDuplicateWeekDialog = false; true }
             showResetWeekDialog -> { showResetWeekDialog = false; true }
             pendingMakeupTask != null -> { viewModel.dismissMakeupDialog(); true }
             showFocusDialog -> { showFocusDialog = false; true }
@@ -632,8 +636,9 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                                                 viewMode = viewMode,
                                                 getWeekStats = getWeekStatsCallback,
                                                 onSelectWeek = { viewModel.selectWeek(it) },
+                                                onJumpToTodayWeek = { viewModel.jumpToTodayWeek() },
                                                 onAddWeek = { viewModel.addWeek() },
-                                                onDuplicateWeek = { viewModel.duplicateCurrentWeek() },
+                                                onDuplicateWeek = { showDuplicateWeekDialog = true },
                                                 onOpenTemplates = { showTemplatesDialog = true },
                                                 onChangeViewMode = { viewModel.setViewMode(it) }
                                             )
@@ -966,15 +971,42 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
 
                 // Dialogs
                 if (showTaskDialog) {
+                    val matchingCountInWeek = remember(editingTask, activeBundle.tasks) {
+                        val ed = editingTask
+                        if (ed == null) 0
+                        else activeBundle.tasks.count {
+                            it.id != ed.id &&
+                                it.week == ed.week &&
+                                it.title.trim().equals(ed.title.trim(), ignoreCase = true) &&
+                                it.start.trim() == ed.start.trim()
+                        }
+                    }
                     TaskEditorDialog(
                         editingTask = editingTask,
+                        matchingCountInWeek = matchingCountInWeek,
                         totalWeeks = activeBundle.totalWeeks,
                         baseMondayIso = activeBundle.baseMondayIso,
                         initialWeek = selectedWeek,
                         initialDay = taskDialogInitialDay,
                         onDismiss = { showTaskDialog = false },
-                        onSave = { id, title, wk, d, start, end, cat, prio, pts, rep ->
-                            viewModel.saveTask(id, title, wk, d, start, end, cat, prio, pts, rep)
+                        onDelete = { task, deleteMatching ->
+                            viewModel.deleteTask(task, deleteMatching)
+                        },
+                        onSave = { id, title, wk, d, start, end, cat, prio, pts, days, overwrite, applyMatching ->
+                            viewModel.saveTask(
+                                existingId = id,
+                                title = title,
+                                week = wk,
+                                day = d,
+                                start = start,
+                                end = end,
+                                category = cat,
+                                priority = prio,
+                                points = pts,
+                                selectedDays = days,
+                                overwriteDuplicates = overwrite,
+                                applyToMatchingInWeek = applyMatching
+                            )
                         }
                     )
                 }
@@ -1008,6 +1040,21 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                         selectedWeek = selectedWeek,
                         onDismiss = { showTemplatesDialog = false },
                         onApplyTemplate = { key -> viewModel.applyScheduleTemplate(key) }
+                    )
+                }
+
+                if (showDuplicateWeekDialog) {
+                    DuplicateWeekDialog(
+                        sourceWeekInitial = selectedWeek,
+                        totalWeeks = activeBundle.totalWeeks,
+                        tasksInWeek = { w -> activeBundle.tasks.filter { it.week == w } },
+                        onPreview = { src, dst, days, mode ->
+                            viewModel.previewDuplicateWeek(activeBundle, src, dst, days, mode)
+                        },
+                        onConfirm = { src, dst, days, mode ->
+                            viewModel.duplicateWeekAdvanced(src, dst, days, mode)
+                        },
+                        onDismiss = { showDuplicateWeekDialog = false }
                     )
                 }
 
