@@ -193,6 +193,185 @@ private fun choreographedPoseForVoice(line: AhaVoiceLine, progress: Float): Int 
     }
 }
 
+/**
+ * Strips the dark uniform studio background connected to the image edges to transparent alpha
+ * using a fast flat-array BFS flood fill, while strictly guarding the center skirt silhouette
+ * so dark pleats/shadows remain 100% solid. This lets Aeon•Aha animate independently over
+ * a completely stationary cosmic backdrop with zero background shaking.
+ */
+private fun stripStudioBackgroundInPlace(bitmap: Bitmap) {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w < 32 || h < 32) return
+
+    val total = w * h
+    val pixels = IntArray(total)
+    bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+    // Build robust per-row background RGB reference from outer left/right border strips
+    val refR = IntArray(h)
+    val refG = IntArray(h)
+    val refB = IntArray(h)
+    val xs = intArrayOf(
+        2.coerceAtMost(w - 1),
+        5.coerceAtMost(w - 1),
+        8.coerceAtMost(w - 1),
+        (w - 9).coerceAtLeast(0),
+        (w - 6).coerceAtLeast(0),
+        (w - 3).coerceAtLeast(0)
+    )
+    val rs = IntArray(6)
+    val gs = IntArray(6)
+    val bs = IntArray(6)
+    for (y in 0 until h) {
+        val rowOff = y * w
+        for (k in 0 until 6) {
+            val c = pixels[rowOff + xs[k]]
+            rs[k] = (c shr 16) and 0xFF
+            gs[k] = (c shr 8) and 0xFF
+            bs[k] = c and 0xFF
+        }
+        rs.sort()
+        gs.sort()
+        bs.sort()
+        refR[y] = rs[2]
+        refG[y] = gs[2]
+        refB[y] = bs[2]
+    }
+
+    val isBg = BooleanArray(total)
+    val queue = IntArray(total)
+    var head = 0
+    var tail = 0
+
+    fun trySeed(x: Int, y: Int) {
+        val idx = y * w + x
+        if (isBg[idx]) return
+        val c = pixels[idx]
+        val r = (c shr 16) and 0xFF
+        val g = (c shr 8) and 0xFF
+        val b = c and 0xFF
+        if (r <= 34 && g <= 32 && b <= 60 && (r - b) <= 3 && (r - g) <= 6) {
+            val dr = r - refR[y]
+            val dg = g - refG[y]
+            val db = b - refB[y]
+            if (dr * dr + dg * dg + db * db <= 484) {
+                isBg[idx] = true
+                queue[tail++] = idx
+            }
+        }
+    }
+
+    for (x in 0 until w) {
+        trySeed(x, 0)
+        trySeed(x, h - 1)
+    }
+    for (y in 0 until h) {
+        trySeed(0, y)
+        trySeed(w - 1, y)
+    }
+
+    val skirtX0 = (w * 0.28f).toInt()
+    val skirtX1 = (w * 0.72f).toInt()
+    val skirtY0 = (h * 0.56f).toInt()
+    val skirtY1 = (h * 0.72f).toInt()
+
+    while (head < tail) {
+        val idx = queue[head++]
+        val x = idx % w
+        val y = idx / w
+        val c0 = pixels[idx]
+        val r0 = (c0 shr 16) and 0xFF
+        val g0 = (c0 shr 8) and 0xFF
+        val b0 = c0 and 0xFF
+
+        val inSkirtBox = x in skirtX0..skirtX1 && y in skirtY0..skirtY1
+        val maxStep2 = if (inSkirtBox) 25 else 144
+        val maxDist2 = if (inSkirtBox) 169 else 529
+
+        // Inline 4-neighbor expansion (zero iterator/object allocation)
+        for (dir in 0 until 4) {
+            val nx: Int
+            val ny: Int
+            when (dir) {
+                0 -> { nx = x - 1; ny = y }
+                1 -> { nx = x + 1; ny = y }
+                2 -> { nx = x; ny = y - 1 }
+                else -> { nx = x; ny = y + 1 }
+            }
+            if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue
+            val ni = ny * w + nx
+            if (isBg[ni]) continue
+            val cn = pixels[ni]
+            val rn = (cn shr 16) and 0xFF
+            val gn = (cn shr 8) and 0xFF
+            val bn = cn and 0xFF
+            if (rn > 34 || gn > 32 || bn > 60 || (rn - bn) > 3 || (rn - gn) > 6) continue
+
+            val dr = rn - refR[ny]
+            val dg = gn - refG[ny]
+            val db = bn - refB[ny]
+            if (dr * dr + dg * dg + db * db > maxDist2) continue
+
+            val sr = rn - r0
+            val sg = gn - g0
+            val sb = bn - b0
+            if (sr * sr + sg * sg + sb * sb > maxStep2) continue
+
+            isBg[ni] = true
+            queue[tail++] = ni
+        }
+    }
+
+    // Apply transparent alpha + smooth 1px anti-aliased boundary feather + soft bottom fade
+    val bottomFadeStart = (h * 0.86f).toInt()
+    val bottomFadeSpan = (h - bottomFadeStart).coerceAtLeast(1).toFloat()
+
+    for (y in 0 until h) {
+        val rowOff = y * w
+        val bottomAlpha = if (y >= bottomFadeStart) {
+            val t = ((y - bottomFadeStart) / bottomFadeSpan).coerceIn(0f, 1f)
+            1f - t * t
+        } else 1f
+        val rr = refR[y]
+        val rg = refG[y]
+        val rb = refB[y]
+
+        for (x in 0 until w) {
+            val idx = rowOff + x
+            if (isBg[idx]) {
+                pixels[idx] = 0
+            } else {
+                var nearBg = false
+                if (x > 0 && isBg[idx - 1]) nearBg = true
+                else if (x < w - 1 && isBg[idx + 1]) nearBg = true
+                else if (y > 0 && isBg[idx - w]) nearBg = true
+                else if (y < h - 1 && isBg[idx + w]) nearBg = true
+
+                var alpha = bottomAlpha
+                val c = pixels[idx]
+                if (nearBg) {
+                    val r = (c shr 16) and 0xFF
+                    val g = (c shr 8) and 0xFF
+                    val b = c and 0xFF
+                    val dr = r - rr
+                    val dg = g - rg
+                    val db = b - rb
+                    val dist = kotlin.math.sqrt((dr * dr + dg * dg + db * db).toFloat())
+                    val edgeAlpha = ((dist - 8f) / 18f).coerceIn(0.12f, 1f)
+                    alpha *= edgeAlpha
+                }
+                if (alpha < 0.999f) {
+                    val aByte = (alpha * 255f).roundToInt().coerceIn(0, 255)
+                    pixels[idx] = (aByte shl 24) or (c and 0x00FFFFFF)
+                }
+            }
+        }
+    }
+
+    bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+}
+
 private fun decodeOptimizedPoseBitmap(
     resources: android.content.res.Resources,
     resId: Int,
@@ -209,11 +388,19 @@ private fun decodeOptimizedPoseBitmap(
     }
     val opts = BitmapFactory.Options().apply {
         inSampleSize = sampleSize
-        inPreferredConfig = Bitmap.Config.RGB_565
-        inDither = true
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+        inMutable = true
     }
-    val bmp = BitmapFactory.decodeResource(resources, resId, opts) ?: return null
-    return bmp.asImageBitmap().also { it.prepareToDraw() }
+    val decoded = BitmapFactory.decodeResource(resources, resId, opts) ?: return null
+    val mutableBmp = if (decoded.isMutable && decoded.config == Bitmap.Config.ARGB_8888) {
+        decoded
+    } else {
+        decoded.copy(Bitmap.Config.ARGB_8888, true).also {
+            if (it !== decoded) decoded.recycle()
+        }
+    }
+    runCatching { stripStudioBackgroundInPlace(mutableBmp) }
+    return mutableBmp.asImageBitmap().also { it.prepareToDraw() }
 }
 
 private fun DrawScope.drawTopCenteredCropped(
@@ -672,6 +859,64 @@ fun FullScreenAniCompanion(
             }
             .testTag("baymaxie_fullscreen_stage")
     ) {
+        // LAYER 1 (100% STATIC BACKGROUND): Cosmic gradient, soft studio glow, and calm twinkling stars.
+        // Never receives graphicsLayer motion, sway, hop, or voice-energy jitter so the background stays rock-solid!
+        val auraBoost = isBlush || isCheer || isSwiping360State.value || voicePlayingLiveState.value
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val auraCenter = Offset(size.width * 0.5f, size.height * 0.34f)
+                    val auraRadius = size.width * 0.78f
+                    val cachedAura = Brush.radialGradient(
+                        colors = listOf(
+                            auraColor.copy(alpha = if (auraBoost) 0.24f else 0.14f),
+                            Color(0xFF1A1230).copy(alpha = 0.08f),
+                            Color.Transparent
+                        ),
+                        center = auraCenter,
+                        radius = auraRadius
+                    )
+                    onDrawBehind {
+                        drawCircle(brush = cachedAura, radius = auraRadius, center = auraCenter)
+                    }
+                }
+        ) {
+            val w = size.width
+            val h = size.height
+            val starClock = animTimeState.floatValue * 0.85f
+
+            for (i in stars.indices) {
+                val star = stars[i]
+                val px = star.xFrac * w
+                val py = star.yFrac * h
+                val twinkle = 0.28f + 0.68f * ((sin(starClock + star.phaseOffset) + 1f) * 0.5f)
+                val color = STAR_COLORS[star.tintIndex].copy(
+                    alpha = twinkle * if (star.isCrossStar) 0.66f else 0.44f
+                )
+                if (star.isCrossStar) {
+                    val r = star.radius * (0.9f + 0.25f * twinkle)
+                    drawLine(
+                        color = color,
+                        start = Offset(px - r, py),
+                        end = Offset(px + r, py),
+                        strokeWidth = 1.5f,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = color,
+                        start = Offset(px, py - r),
+                        end = Offset(px, py + r),
+                        strokeWidth = 1.5f,
+                        cap = StrokeCap.Round
+                    )
+                } else {
+                    drawCircle(color = color, radius = star.radius, center = Offset(px, py))
+                }
+            }
+        }
+
+        // LAYER 2 (DYNAMIC CHARACTER ONLY): Transparent cutout moves smoothly at 120Hz without moving the backdrop!
         if (previewPainter != null) {
             Image(
                 painter = previewPainter,
@@ -689,7 +934,6 @@ fun FullScreenAniCompanion(
                 )
             }
         } else {
-            // SINGLE ZERO-RECOMPOSITION 120Hz GPU CANVAS for poses, crossfades, AND 360° orbit!
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
@@ -711,23 +955,23 @@ fun FullScreenAniCompanion(
                             else -> 1.7f
                         }
                         val breathWave = sin(t * breathSpeed)
-                        val vocalChest = energy * 0.018f
-                        val vocalBounce = -energy * 10.5f
+                        val vocalChest = energy * 0.016f
+                        val vocalBounce = -energy * 8.5f
 
                         val bobY = when {
-                            poseIsCheer -> -abs(sin(t * 4.4f)) * 8.5f + vocalBounce * 0.7f
-                            poseIsBlush -> sin(t * 7.2f) * 1.8f + vocalBounce * 0.5f
-                            poseIsJoyful -> -abs(sin(t * 2.8f)) * 5.0f + vocalBounce * 0.8f
-                            else -> sin(t * 1.45f) * 3.5f + vocalBounce
+                            poseIsCheer -> -abs(sin(t * 4.4f)) * 7.5f + vocalBounce * 0.65f
+                            poseIsBlush -> sin(t * 7.2f) * 1.6f + vocalBounce * 0.45f
+                            poseIsJoyful -> -abs(sin(t * 2.8f)) * 4.5f + vocalBounce * 0.75f
+                            else -> sin(t * 1.45f) * 3.0f + vocalBounce
                         }
                         val swayDeg = when {
-                            poseIsCheer -> sin(t * 3.0f) * 1.8f
-                            poseIsShy -> -1.3f + sin(t * 1.2f) * 0.8f
-                            poseIsBlush -> sin(t * 5.2f) * 0.7f
-                            poseIsThinking -> -1.3f + sin(t * 1.1f) * 0.65f
-                            poseIsJoyful -> sin(t * 2.1f) * 1.4f
-                            else -> sin(t * 0.9f) * 0.85f
-                        } + sin(t * 7.2f) * energy * 1.25f
+                            poseIsCheer -> sin(t * 3.0f) * 1.5f
+                            poseIsShy -> -1.1f + sin(t * 1.2f) * 0.7f
+                            poseIsBlush -> sin(t * 5.2f) * 0.6f
+                            poseIsThinking -> -1.1f + sin(t * 1.1f) * 0.55f
+                            poseIsJoyful -> sin(t * 2.1f) * 1.2f
+                            else -> sin(t * 0.9f) * 0.7f
+                        } + sin(t * 7.2f) * energy * 1.0f
 
                         val swiping = isSwiping360State.value
                         val orbitCount = latestOrbitCountState.intValue
@@ -736,19 +980,19 @@ fun FullScreenAniCompanion(
                             rawPos - floor(rawPos + 0.5f)
                         } else 0f
 
-                        transformOrigin = TransformOrigin(0.5f, 0.24f)
+                        transformOrigin = TransformOrigin(0.5f, 0.30f)
                         cameraDistance = 18f * density
                         scaleX = if (swiping) {
-                            1f - abs(subDelta) * 0.03f
+                            1f - abs(subDelta) * 0.025f
                         } else {
-                            1f - breathWave * 0.005f - vocalChest * 0.45f
+                            1f - breathWave * 0.004f - vocalChest * 0.4f
                         }
-                        scaleY = if (swiping) 1f else (1f + breathWave * 0.009f + vocalChest)
-                        translationX = if (swiping) (subDelta * 6f * density) else 0f
-                        translationY = (bobY + hopOffsetState.value) * (density * 0.55f)
+                        scaleY = if (swiping) 1f else (1f + breathWave * 0.008f + vocalChest)
+                        translationX = 0f
+                        translationY = (bobY + hopOffsetState.value) * (density * 0.5f)
                         rotationZ = if (swiping) 0f else swayDeg
                         rotationY = if (swiping) {
-                            (-subDelta * 18f + dragVelocityState.floatValue * 0.7f).coerceIn(-16f, 16f)
+                            (-subDelta * 16f + dragVelocityState.floatValue * 0.6f).coerceIn(-14f, 14f)
                         } else 0f
                     }
             ) {
@@ -756,15 +1000,14 @@ fun FullScreenAniCompanion(
                     val curId = currentPoseIdState.intValue
                     val prevId = prevPoseIdState.intValue
                     val rawT = poseBlendAlphaState.floatValue
-                    // Cubic smoothstep easing for ultra-clean blend
                     val smoothAlpha = rawT * rawT * (3f - 2f * rawT)
 
                     val curBmp = poseBitmaps[curId] ?: poseBitmaps[R.drawable.img_ani_idle]
                     val prevBmp = poseBitmaps[prevId]
 
                     if (prevBmp != null && prevId != curId && smoothAlpha < 0.999f) {
-                        val prevZoom = if (prevId == R.drawable.img_ani_thinking) 1.03f else 1.13f
-                        val prevShift = if (prevId == R.drawable.img_ani_thinking) 0f else -12f * density * 0.55f
+                        val prevZoom = if (prevId == R.drawable.img_ani_thinking) 1.03f else 1.12f
+                        val prevShift = if (prevId == R.drawable.img_ani_thinking) 0f else -8f * density * 0.5f
                         drawTopCenteredCropped(
                             bitmap = prevBmp,
                             zoom = prevZoom,
@@ -773,8 +1016,8 @@ fun FullScreenAniCompanion(
                         )
                     }
                     if (curBmp != null) {
-                        val curZoom = if (curId == R.drawable.img_ani_thinking) 1.03f else 1.13f
-                        val curShift = if (curId == R.drawable.img_ani_thinking) 0f else -12f * density * 0.55f
+                        val curZoom = if (curId == R.drawable.img_ani_thinking) 1.03f else 1.12f
+                        val curShift = if (curId == R.drawable.img_ani_thinking) 0f else -8f * density * 0.5f
                         drawTopCenteredCropped(
                             bitmap = curBmp,
                             zoom = curZoom,
@@ -783,7 +1026,7 @@ fun FullScreenAniCompanion(
                         )
                     }
                 } else if (orbitBitmaps.size == ORBIT_3D_SPECS.size) {
-                    // Single crisp opaque frame per render -> ZERO afterimage/ghosting ("tàn ảnh") + 120Hz 3D perspective!
+                    // Single crisp opaque character cutout per render -> ZERO afterimage/ghosting!
                     val count = ORBIT_3D_SPECS.size
                     val nearestIdx = floor(anglePosState.floatValue + 0.5f).toInt().mod(count)
                     val spec = ORBIT_3D_SPECS[nearestIdx]
@@ -798,78 +1041,31 @@ fun FullScreenAniCompanion(
             }
         }
 
-        // Cached subtle radial aura + crisp twinkling stars + cached top/bottom vignettes
-        val auraBoost = isBlush || isCheer || isSwiping360State.value || voicePlayingLiveState.value
+        // LAYER 3 (100% STATIC FOREGROUND VIGNETTES): Anchored top/bottom readability gradients
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithCache {
-                    val auraCenter = Offset(size.width * 0.5f, size.height * 0.30f)
-                    val auraRadius = size.width * 0.72f
-                    val cachedAura = Brush.radialGradient(
-                        colors = listOf(
-                            auraColor.copy(alpha = if (auraBoost) 0.18f else 0.10f),
-                            Color.Transparent
-                        ),
-                        center = auraCenter,
-                        radius = auraRadius
-                    )
                     val topFade = Brush.verticalGradient(
-                        colors = listOf(Color(0x88080514), Color.Transparent),
+                        colors = listOf(Color(0x70080514), Color.Transparent),
                         startY = 0f,
-                        endY = size.height * 0.16f
+                        endY = size.height * 0.14f
                     )
                     val bottomVignette = Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.0f to Color.Transparent,
-                            0.56f to Color.Transparent,
-                            0.76f to Color(0x99120B24),
-                            0.90f to Color(0xCC1F132E),
-                            1.0f to Color(0xEE110A1E)
+                            0.60f to Color.Transparent,
+                            0.78f to Color(0x88120B24),
+                            0.91f to Color(0xC419102A),
+                            1.0f to Color(0xE80E081C)
                         )
                     )
-                    onDrawWithContent {
-                        drawCircle(brush = cachedAura, radius = auraRadius, center = auraCenter)
-                        drawContent()
+                    onDrawBehind {
                         drawRect(topFade)
                         drawRect(bottomVignette)
                     }
                 }
-        ) {
-            val w = size.width
-            val h = size.height
-            val t = animTimeState.floatValue
-            val starClock = t * 1.2f + voiceEnergyState.floatValue * 0.4f
-
-            for (i in stars.indices) {
-                val star = stars[i]
-                val driftX = (star.xFrac * w + t * (if (star.isCrossStar) 3.0f else 1.2f)) % w
-                val py = star.yFrac * h
-                val twinkle = 0.30f + 0.70f * ((sin(starClock + star.phaseOffset) + 1f) * 0.5f)
-                val color = STAR_COLORS[star.tintIndex].copy(
-                    alpha = twinkle * if (star.isCrossStar) 0.72f else 0.50f
-                )
-                if (star.isCrossStar) {
-                    val r = star.radius * (0.9f + 0.3f * twinkle)
-                    drawLine(
-                        color = color,
-                        start = Offset(driftX - r, py),
-                        end = Offset(driftX + r, py),
-                        strokeWidth = 1.6f,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = color,
-                        start = Offset(driftX, py - r),
-                        end = Offset(driftX, py + r),
-                        strokeWidth = 1.6f,
-                        cap = StrokeCap.Round
-                    )
-                } else {
-                    drawCircle(color = color, radius = star.radius, center = Offset(driftX, py))
-                }
-            }
-        }
+        ) { }
 
         // Subtle floating anime emotion accents (draw-phase only, zero subcomposition overhead!)
         if (!isSwiping360State.value && containerSize.width > 0 && containerSize.height > 0) {

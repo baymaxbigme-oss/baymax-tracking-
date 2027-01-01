@@ -15,10 +15,15 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import android.graphics.Color as AndroidColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -572,54 +577,32 @@ fun AssistantDialog(
         AssistantUiState.Idle -> messages.lastOrNull { !it.isUser }?.text
     }
 
-    Dialog(
-        onDismissRequest = {
-            if (showChatSheet) {
-                showChatSheet = false
-            } else {
-                onDismiss()
-            }
-        },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
+    // Force transparent system bars with crisp white icons while full-screen Aeon•Aha stage is open
+    val hostActivity = context as? ComponentActivity
+    DisposableEffect(hostActivity) {
+        hostActivity?.enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
+        onDispose { }
+    }
+
+    // Intercept system back button: collapse chat sheet first, otherwise close assistant
+    BackHandler {
+        if (showChatSheet) {
+            showChatSheet = false
+        } else {
+            onDismiss()
+        }
+    }
+
+    // True edge-to-edge full-screen root overlay (zero Dialog window borders, cutout bars, or IME bugs)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF090616))
+            .testTag("assistant_dialog")
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF090616))
-                .testTag("assistant_dialog")
-        ) {
-            // Request highest supported display refresh rate (90Hz/120Hz) on the Dialog's own Window
-            val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
-            LaunchedEffect(dialogWindow) {
-                dialogWindow?.let { win ->
-                    runCatching {
-                        val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            win.context.display
-                        } else {
-                            @Suppress("DEPRECATION")
-                            win.windowManager.defaultDisplay
-                        } ?: return@let
-                        val activeMode = display.mode ?: return@let
-                        val bestMode = display.supportedModes
-                            .filter {
-                                it.physicalWidth == activeMode.physicalWidth &&
-                                    it.physicalHeight == activeMode.physicalHeight
-                            }
-                            .maxByOrNull { it.refreshRate } ?: return@let
-                        val attrs = win.attributes
-                        if (attrs.preferredDisplayModeId != bestMode.modeId ||
-                            attrs.preferredRefreshRate != bestMode.refreshRate
-                        ) {
-                            attrs.preferredDisplayModeId = bestMode.modeId
-                            attrs.preferredRefreshRate = bestMode.refreshRate
-                            win.attributes = attrs
-                        }
-                    }
-                }
-            }
             // 1. High-FPS 3D character stage (120Hz single-canvas GPU render, 360° swipe orbit, audio-synced choreography)
             FullScreenAniCompanion(
                 mood = mood,
@@ -1377,7 +1360,6 @@ fun AssistantDialog(
                     }
                 }
             }
-        }
     }
 }
 

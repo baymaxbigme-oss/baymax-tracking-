@@ -236,8 +236,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Assistant request failed", e)
-                val detail = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Không thể kết nối tới dịch vụ AI."
-                val msg = "Naniii?! Tớ gặp trục trặc rồi: $detail"
+                val rawDetail = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Không thể kết nối tới dịch vụ AI."
+                val lower = rawDetail.lowercase()
+                val msg = when {
+                    "default firebaseapp is not initialized" in lower ->
+                        com.example.ai.diagnoseFirebaseConfigFailure(getApplication())
+                    "app check" in lower || "403" in lower && "placeholder" in lower ->
+                        "Xác thực bảo mật App Check bị từ chối. Nếu bạn đang cài bản Debug APK, hãy chuyển sang tải bản Release APK từ AI Studio (Settings → Build APK Release) để trò chuyện bình thường trên điện thoại nhé!"
+                    else -> "Naniii?! Tớ gặp trục trặc rồi: $rawDetail"
+                }
                 lastFailedPrompt = prompt
                 lastFailedContext = scheduleContext
                 lastFailedImageUri = imageUri

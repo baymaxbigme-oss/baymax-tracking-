@@ -392,14 +392,15 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
     ThoiGianBieuTheme(themeSettings = themeSettings) {
         val rootTokens = LocalAppThemeTokens.current
         val activity = LocalContext.current as? ComponentActivity
-        LaunchedEffect(rootTokens.isBackdropDark, activity) {
+        LaunchedEffect(rootTokens.isBackdropDark, showAssistantDialog, activity) {
+            val useDarkBars = rootTokens.isBackdropDark || showAssistantDialog
             activity?.enableEdgeToEdge(
-                statusBarStyle = if (rootTokens.isBackdropDark) {
+                statusBarStyle = if (useDarkBars) {
                     SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                 } else {
                     SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                 },
-                navigationBarStyle = if (rootTokens.isBackdropDark) {
+                navigationBarStyle = if (useDarkBars) {
                     SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                 } else {
                     SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -1262,39 +1263,41 @@ private fun ThoiGianBieuRoot(viewModel: MainViewModel) {
                     )
                 }
 
-                if (showAssistantDialog) {
-                    val assistantMessages by assistantViewModel.messages.collectAsStateWithLifecycle()
-                    val assistantUiState by assistantViewModel.uiState.collectAsStateWithLifecycle()
-                    val assistantMood by assistantViewModel.mood.collectAsStateWithLifecycle()
-                    val attachedImageUri by assistantViewModel.attachedImageUri.collectAsStateWithLifecycle()
-                    val scheduleContext = remember(activeBundle, profileMetrics, selectedWeek, selectedDay, nowHHMM) {
-                        AssistantScheduleContext.build(
-                            bundle = activeBundle,
-                            metrics = profileMetrics,
-                            selectedWeek = selectedWeek,
-                            selectedDay = selectedDay,
-                            nowHHMM = nowHHMM
-                        )
-                    }
-                    AssistantDialog(
-                        messages = assistantMessages,
-                        uiState = assistantUiState,
-                        mood = assistantMood,
-                        attachedImageUri = attachedImageUri,
-                        scheduleContext = scheduleContext,
-                        onSendMessage = { text -> assistantViewModel.sendMessage(text, scheduleContext) },
-                        onAttachImage = { uri -> assistantViewModel.setAttachedImage(uri) },
-                        onClearImage = { assistantViewModel.clearAttachedImage() },
-                        onTapCompanion = { assistantViewModel.onCompanionTapped() },
-                        onStop = { assistantViewModel.stopGeneration() },
-                        onRetry = { assistantViewModel.retryLast() },
-                        onClearChat = { assistantViewModel.clearChat() },
-                        onCopied = {
-                            viewModel.postToast("Yattaaa! Thành công rồi!", "Đã sao chép câu trả lời của Aeon•Aha rồi nè~")
-                        },
-                        onDismiss = { showAssistantDialog = false }
+            }
+
+            if (showAssistantDialog && bundle != null) {
+                val activeBundle = bundle!!
+                val assistantMessages by assistantViewModel.messages.collectAsStateWithLifecycle()
+                val assistantUiState by assistantViewModel.uiState.collectAsStateWithLifecycle()
+                val assistantMood by assistantViewModel.mood.collectAsStateWithLifecycle()
+                val attachedImageUri by assistantViewModel.attachedImageUri.collectAsStateWithLifecycle()
+                val scheduleContext = remember(activeBundle, profileMetrics, selectedWeek, selectedDay, nowHHMM) {
+                    AssistantScheduleContext.build(
+                        bundle = activeBundle,
+                        metrics = profileMetrics,
+                        selectedWeek = selectedWeek,
+                        selectedDay = selectedDay,
+                        nowHHMM = nowHHMM
                     )
                 }
+                AssistantDialog(
+                    messages = assistantMessages,
+                    uiState = assistantUiState,
+                    mood = assistantMood,
+                    attachedImageUri = attachedImageUri,
+                    scheduleContext = scheduleContext,
+                    onSendMessage = { text -> assistantViewModel.sendMessage(text, scheduleContext) },
+                    onAttachImage = { uri -> assistantViewModel.setAttachedImage(uri) },
+                    onClearImage = { assistantViewModel.clearAttachedImage() },
+                    onTapCompanion = { assistantViewModel.onCompanionTapped() },
+                    onStop = { assistantViewModel.stopGeneration() },
+                    onRetry = { assistantViewModel.retryLast() },
+                    onClearChat = { assistantViewModel.clearChat() },
+                    onCopied = {
+                        viewModel.postToast("Yattaaa! Thành công rồi!", "Đã sao chép câu trả lời của Aeon•Aha rồi nè~")
+                    },
+                    onDismiss = { showAssistantDialog = false }
+                )
             }
 
             ToastBanner(

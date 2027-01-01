@@ -196,11 +196,10 @@ class BaymaxieAssistantClient(private val appContext: android.content.Context) {
     }
 
     private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel {
-        if (!ensureFirebaseInitialized(appContext)) {
-            throw IllegalStateException(diagnoseFirebaseConfigFailure(appContext))
-        }
-        configureAppCheck(appContext)
-        return Firebase.ai.generativeModel(
+        val firebaseApp = configureAppCheck(appContext)
+            ?: ensureFirebaseApp(appContext)
+            ?: throw IllegalStateException(diagnoseFirebaseConfigFailure(appContext))
+        return Firebase.ai(app = firebaseApp).generativeModel(
             modelName = modelName,
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig {

@@ -1,4 +1,4 @@
-name: Build Debug APK
+name: Build Release APK
 
 on:
   push:
@@ -20,24 +20,75 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Restore debug keystore
+      - name: Ensure Firebase config (google-services.json)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          else
-            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "Restoring app/google-services.json from GitHub Secret..."
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
+          if [ ! -s app/google-services.json ]; then
+            echo "::error::Missing app/google-services.json! Push app/google-services.json to the repo or add it as GitHub Secret GOOGLE_SERVICES_JSON."
+            exit 1
+          fi
+          grep -q '"package_name": "com.aistudio.thoigianbieu.vnqxzm"' app/google-services.json || {
+            echo "::warning::app/google-services.json may not match package_name com.aistudio.thoigianbieu.vnqxzm"
+          }
+          if [ ! -s app/src/main/res/values/firebase_applet_config.xml ]; then
+            echo "::error::Missing app/src/main/res/values/firebase_applet_config.xml (needed for App Check reCAPTCHA site key)."
+            exit 1
+          fi
+
+      - name: Prepare Release Signing Keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${{ github.workspace }}/my-upload-key.jks"
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            echo "Using release keystore from GitHub Secrets..."
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "No release keystore secret found; generating temporary upload keystore for this build..."
+            TEMP_PASS="tempReleasePass123"
+            keytool -genkeypair -v -keystore "$KEYSTORE_FILE" -alias upload \
+              -storepass "$TEMP_PASS" -keypass "$TEMP_PASS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Baymaxie Release,O=Baymaxie,C=VN"
+            echo "STORE_PASSWORD=$TEMP_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$TEMP_PASS" >> "$GITHUB_ENV"
+          fi
+          echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
+      - name: Build Release APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
-      - name: Prepare direct APK file
-        run: cp app/build/outputs/apk/debug/app-debug.apk Baymaxie-Tracking.apk
+      - name: Verify Firebase config is bundled inside APK
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK"
+          python3 - "$APK" <<'PY'
+          import sys, zipfile
+          apk = sys.argv[1]
+          with zipfile.ZipFile(apk) as z:
+              res = z.read("resources.arsc")
+              ok_id = b"google_app_id" in res or b":android:" in res
+              ok_proj = b"gen-lang-client-0651361955" in res
+              print("Bundled check -> app_id:", ok_id, "project_id:", ok_proj)
+              if not ok_id:
+                  print("::error::Firebase resources were NOT bundled into app-release.apk!")
+                  sys.exit(1)
+          PY
+          cp "$APK" Baymaxie-Tracking.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -51,5 +102,5 @@ jobs:
         run: |
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest Baymaxie-Tracking.apk \
-            --title "Baymaxie Tracking APK" \
-            --notes "Tải trực tiếp file Baymaxie-Tracking.apk bên dưới để cài đặt trên Android."
+            --title "Baymaxie Tracking v2.1 APK" \
+            --notes "Release APK (có sẵn cấu hình Firebase + App Check reCAPTCHA). Tải Baymaxie-Tracking.apk bên dưới để cài đặt trên Android."
